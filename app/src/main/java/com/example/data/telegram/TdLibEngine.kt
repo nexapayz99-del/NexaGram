@@ -1,8 +1,5 @@
 package com.example.data.telegram
 
-import android.content.Context
-import android.os.Build
-import com.example.BuildConfig
 import com.example.data.local.TelegramAccountDao
 import com.example.data.local.TelegramAccountEntity
 import com.example.data.preferences.VisibilityRule
@@ -70,9 +67,24 @@ import dev.g000sha256.tdl.dto.MessageSticker
 import dev.g000sha256.tdl.dto.MessageText
 import dev.g000sha256.tdl.dto.MessageVideo
 import dev.g000sha256.tdl.dto.MessageVoiceNote
-import dev.g000sha256.tdl.dto.PhoneNumberAuthenticationSettings
 import dev.g000sha256.tdl.dto.ReactionTypeEmoji
-import dev.g000sha256.tdl.dto.ResendCodeReasonUserRequest
+import dev.g000sha256.tdl.dto.UpdateAuthorizationState
+import dev.g000sha256.tdl.dto.UpdateChatDraftMessage
+import dev.g000sha256.tdl.dto.UpdateChatLastMessage
+import dev.g000sha256.tdl.dto.UpdateChatNotificationSettings
+import dev.g000sha256.tdl.dto.UpdateChatPhoto
+import dev.g000sha256.tdl.dto.UpdateChatPosition
+import dev.g000sha256.tdl.dto.UpdateChatReadInbox
+import dev.g000sha256.tdl.dto.UpdateChatReadOutbox
+import dev.g000sha256.tdl.dto.UpdateChatTitle
+import dev.g000sha256.tdl.dto.UpdateConnectionState
+import dev.g000sha256.tdl.dto.UpdateDeleteMessages
+import dev.g000sha256.tdl.dto.UpdateFile
+import dev.g000sha256.tdl.dto.UpdateGroupCall
+import dev.g000sha256.tdl.dto.UpdateGroupCallParticipant
+import dev.g000sha256.tdl.dto.UpdateMessageContent
+import dev.g000sha256.tdl.dto.UpdateNewChat
+import dev.g000sha256.tdl.dto.UpdateNewMessage
 import dev.g000sha256.tdl.dto.User
 import dev.g000sha256.tdl.dto.UserPrivacySettingRuleAllowAll
 import dev.g000sha256.tdl.dto.UserPrivacySettingRuleAllowContacts
@@ -87,7 +99,6 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,15 +116,14 @@ import kotlinx.coroutines.sync.withLock
  * - Isolates each multi-account slot with canonical path confinement & Android Keystore AES-256-GCM keys.
  */
 class TdLibEngine(
-    private val context: Context,
+    private val telegramClient: TelegramClient,
     private val accountDao: TelegramAccountDao,
-    private val keyStore: TdLibKeyStore,
 ) {
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lifecycleMutex = Mutex()
 
-    private var activeClient: TdlClient? = null
-    private var collectorJob: Job? = null
+    private val activeClient: TdlClient?
+        get() = telegramClient.client
     private var activeSlotId: Long? = null
     private var activeUserAvatarFileId: Int? = null
 
@@ -153,6 +163,21 @@ class TdLibEngine(
     val isSyncingChats: StateFlow<Boolean> = _isSyncingChats.asStateFlow()
 
     init {
+        engineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            telegramClient.updates.collect { event ->
+                handleTelegramUpdate(event)
+            }
+        }
+        engineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            telegramClient.tdlibParametersError.collect { err ->
+                if (err != null) {
+                    _authState.value = TelegramAuthState.Error(
+                        code = err.first,
+                        message = mapFailure(err.first, err.second).friendlyMessage,
+                    )
+                }
+            }
+        }
         engineScope.launch {
             bootstrapActiveAccount()
         }
@@ -227,55 +252,49 @@ class TdLibEngine(
     }
 
     suspend fun logOutActiveAccount(): TelegramActionResult = lifecycleMutex.withLock {
-        val client = activeClient
         val currentSlot = activeSlotId
         _authState.value = TelegramAuthState.LoggingOut
 
-        val logoutResult = client?.logOut()
-        tearDownClientLocked()
+        val logoutResult = telegramClient.logout(
+            clearAllSlots = false,
+            emitRedirectEvent = true,
+        )
+        clearInMemoryCachesLocked()
 
         if (currentSlot != null) {
-            deleteSlotStorage(currentSlot)
-            keyStore.deleteDatabaseKey(currentSlot)
             accountDao.deleteSlot(currentSlot)
         }
 
-        val remaining = accountDao.getAllSnapshot()
-        val credentials = TdLibCredentialsProvider.load()
-        val nextSlotId = if (remaining.isNotEmpty()) {
-            val target = remaining.first().slotId
-            accountDao.setActiveSlot(target)
-            target
-        } else {
-            val fresh = accountDao.insert(TelegramAccountEntity(isActive = true))
-            accountDao.setActiveSlot(fresh)
-            fresh
-        }
+        val freshSlotId = accountDao.insert(TelegramAccountEntity(isActive = true))
+        accountDao.setActiveSlot(freshSlotId)
 
+        val credentials = TdLibCredentialsProvider.load()
         if (credentials.isValid) {
-            startClientForSlotLocked(nextSlotId, credentials)
+            startClientForSlotLocked(freshSlotId, credentials)
         } else {
-            activeSlotId = nextSlotId
-            _activeSlotIdFlow.value = nextSlotId
+            activeSlotId = freshSlotId
+            _activeSlotIdFlow.value = freshSlotId
             _authState.value = TelegramAuthState.CredentialsMissing
         }
 
         return when (logoutResult) {
-            is TdlResult.Failure -> mapFailure(logoutResult.code, logoutResult.message)
-            else -> TelegramActionResult.Success
+            is TelegramClientResult.Failure -> mapFailure(logoutResult.code, logoutResult.message)
+            is TelegramClientResult.Success -> TelegramActionResult.Success
         }
     }
 
     suspend fun wipeAllLocalSessions() = lifecycleMutex.withLock {
-        tearDownClientLocked()
+        telegramClient.logout(
+            clearAllSlots = true,
+            emitRedirectEvent = true,
+        )
+        clearInMemoryCachesLocked()
         val all = accountDao.getAllSnapshot()
         all.forEach { slot ->
-            deleteSlotStorage(slot.slotId)
-            keyStore.deleteDatabaseKey(slot.slotId)
+            telegramClient.deleteSlotStorage(slot.slotId)
             accountDao.deleteSlot(slot.slotId)
         }
-        val baseDir = File(context.filesDir, "tdlib")
-        if (baseDir.exists()) baseDir.deleteRecursively()
+        telegramClient.wipeAllSlotStorage()
         val fresh = accountDao.insert(TelegramAccountEntity(isActive = true))
         accountDao.setActiveSlot(fresh)
         val credentials = TdLibCredentialsProvider.load()
@@ -288,72 +307,40 @@ class TdLibEngine(
         }
     }
 
-    // --- Authentication ---
+    // --- Authentication (delegated to TelegramClient singleton) ---
 
     suspend fun submitPhoneNumber(rawPhoneNumber: String): TelegramActionResult {
-        val client = activeClient ?: return notReadyError()
-        val normalized = rawPhoneNumber.trim().replace(" ", "").replace("-", "")
-        if (normalized.length < 7 || !normalized.startsWith("+")) {
-            return TelegramActionResult.Failure(
-                code = 400,
-                rawMessage = "PHONE_NUMBER_FORMAT",
-                friendlyMessage = "Enter your full phone number with international country code (e.g., +15551234567).",
-            )
-        }
-        val settings = PhoneNumberAuthenticationSettings(
-            allowFlashCall = false,
-            allowMissedCall = false,
-            isCurrentPhoneNumber = false,
-            hasUnknownPhoneNumber = false,
-            allowSmsRetrieverApi = false,
-            firebaseAuthenticationSettings = null,
-            authenticationTokens = emptyArray(),
-        )
-        return when (val result = client.setAuthenticationPhoneNumber(normalized, settings)) {
-            is TdlResult.Success -> TelegramActionResult.Success
-            is TdlResult.Failure -> mapFailure(result.code, result.message)
+        return when (val result = telegramClient.sendPhoneNumber(rawPhoneNumber)) {
+            is TelegramClientResult.Success -> TelegramActionResult.Success
+            is TelegramClientResult.Failure -> mapFailure(result.code, result.message)
         }
     }
 
     suspend fun submitAuthCode(code: String): TelegramActionResult {
-        val client = activeClient ?: return notReadyError()
-        val cleaned = code.trim()
-        if (cleaned.isEmpty()) {
-            return TelegramActionResult.Failure(400, "EMPTY_CODE", "Enter the verification code sent by Telegram.")
-        }
-        return when (val result = client.checkAuthenticationCode(cleaned)) {
-            is TdlResult.Success -> TelegramActionResult.Success
-            is TdlResult.Failure -> mapFailure(result.code, result.message)
+        return when (val result = telegramClient.checkAuthenticationCode(code)) {
+            is TelegramClientResult.Success -> TelegramActionResult.Success
+            is TelegramClientResult.Failure -> mapFailure(result.code, result.message)
         }
     }
 
     suspend fun resendAuthCode(): TelegramActionResult {
-        val client = activeClient ?: return notReadyError()
-        return when (val result = client.resendAuthenticationCode(ResendCodeReasonUserRequest())) {
-            is TdlResult.Success -> TelegramActionResult.Success
-            is TdlResult.Failure -> mapFailure(result.code, result.message)
+        return when (val result = telegramClient.resendAuthenticationCode()) {
+            is TelegramClientResult.Success -> TelegramActionResult.Success
+            is TelegramClientResult.Failure -> mapFailure(result.code, result.message)
         }
     }
 
     suspend fun submitPassword(password: String): TelegramActionResult {
-        val client = activeClient ?: return notReadyError()
-        if (password.isEmpty()) {
-            return TelegramActionResult.Failure(400, "EMPTY_PASSWORD", "Enter your Telegram two-step verification password.")
-        }
-        return when (val result = client.checkAuthenticationPassword(password)) {
-            is TdlResult.Success -> TelegramActionResult.Success
-            is TdlResult.Failure -> mapFailure(result.code, result.message)
+        return when (val result = telegramClient.checkAuthenticationPassword(password)) {
+            is TelegramClientResult.Success -> TelegramActionResult.Success
+            is TelegramClientResult.Failure -> mapFailure(result.code, result.message)
         }
     }
 
     suspend fun registerUser(firstName: String, lastName: String): TelegramActionResult {
-        val client = activeClient ?: return notReadyError()
-        if (firstName.isBlank()) {
-            return TelegramActionResult.Failure(400, "FIRSTNAME_INVALID", "Enter your first name to complete sign-up.")
-        }
-        return when (val result = client.registerUser(firstName.trim(), lastName.trim(), false)) {
-            is TdlResult.Success -> TelegramActionResult.Success
-            is TdlResult.Failure -> mapFailure(result.code, result.message)
+        return when (val result = telegramClient.registerUser(firstName, lastName, disableNotification = false)) {
+            is TelegramClientResult.Success -> TelegramActionResult.Success
+            is TelegramClientResult.Failure -> mapFailure(result.code, result.message)
         }
     }
 
@@ -363,8 +350,7 @@ class TdLibEngine(
             val credentials = TdLibCredentialsProvider.load()
             if (!credentials.isValid) return
             tearDownClientLocked()
-            deleteSlotStorage(slotId)
-            keyStore.deleteDatabaseKey(slotId)
+            telegramClient.deleteSlotStorage(slotId)
             startClientForSlotLocked(slotId, credentials)
         }
     }
@@ -789,7 +775,7 @@ class TdLibEngine(
         activeClient?.closeChat(chatId)
     }
 
-    // --- Lifecycle & TDLib Update Collectors ---
+    // --- Lifecycle & TDLib Update Dispatching (backed by TelegramClient singleton) ---
 
     private suspend fun startClientForSlotLocked(
         slotId: Long,
@@ -810,222 +796,186 @@ class TdLibEngine(
         _trackedFiles.value = emptyMap()
         _activeGroupCalls.value = emptyMap()
 
-        val client = try {
-            TdlClient.create()
-        } catch (t: Throwable) {
-            _authState.value = TelegramAuthState.Error(
-                code = -2,
-                message = "Unable to initialize TDLib native engine: ${t.message ?: "Unknown native error"}",
-            )
-            _connectionStatus.value = TelegramConnectionStatus.OFFLINE
-            return
-        }
-        activeClient = client
-
-        collectorJob = engineScope.launch {
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.authorizationStateUpdates.collect { update ->
-                    handleAuthorizationState(client, slotId, credentials, update.authorizationState)
-                }
+        when (val startResult = telegramClient.startSession(slotId, credentials)) {
+            TelegramClientStartResult.Started -> Unit
+            TelegramClientStartResult.CredentialsMissing -> {
+                _authState.value = TelegramAuthState.CredentialsMissing
+                _connectionStatus.value = TelegramConnectionStatus.OFFLINE
             }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.connectionStateUpdates.collect { update ->
-                    handleConnectionState(update.state)
-                }
-            }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.newChatUpdates.collect { update ->
-                    upsertChat(update.chat)
-                    publishSortedChats()
-                }
-            }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.chatLastMessageUpdates.collect { update ->
-                    val existing = rawChats[update.chatId] ?: return@collect
-                    val (order, pinned) = extractMainPosition(update.positions, existing.order, existing.isPinned)
-                    val lastMsg = update.lastMessage
-                    rawChats[update.chatId] = existing.copy(
-                        lastMessagePreview = lastMsg?.let(::summarizeMessageContent) ?: existing.lastMessagePreview,
-                        lastMessageTimestampSec = lastMsg?.date ?: existing.lastMessageTimestampSec,
-                        isOutgoingLastMessage = lastMsg?.isOutgoing ?: existing.isOutgoingLastMessage,
-                        order = order,
-                        isPinned = pinned,
-                    )
-                    publishSortedChats()
-                }
-            }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.chatReadInboxUpdates.collect { update ->
-                    val existing = rawChats[update.chatId] ?: return@collect
-                    rawChats[update.chatId] = existing.copy(
-                        unreadCount = update.unreadCount,
-                        lastReadInboxMessageId = update.lastReadInboxMessageId,
-                    )
-                    publishSortedChats()
-                }
-            }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.chatReadOutboxUpdates.collect { update ->
-                    val existing = rawChats[update.chatId] ?: return@collect
-                    rawChats[update.chatId] = existing.copy(
-                        lastReadOutboxMessageId = update.lastReadOutboxMessageId,
-                    )
-                    publishSortedChats()
-                }
-            }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.chatPositionUpdates.collect { update ->
-                    val existing = rawChats[update.chatId] ?: return@collect
-                    if (update.position.list is ChatListMain) {
-                        rawChats[update.chatId] = existing.copy(
-                            order = update.position.order,
-                            isPinned = update.position.isPinned,
-                        )
-                        publishSortedChats()
-                    }
-                }
-            }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.chatTitleUpdates.collect { update ->
-                    val existing = rawChats[update.chatId] ?: return@collect
-                    rawChats[update.chatId] = existing.copy(title = update.title)
-                    publishSortedChats()
-                }
-            }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.chatPhotoUpdates.collect { update ->
-                    val existing = rawChats[update.chatId] ?: return@collect
-                    val photoFile = update.photo?.small
-                    val localPath = validLocalPath(photoFile)
-                    rawChats[update.chatId] = existing.copy(
-                        avatarFileId = photoFile?.id,
-                        avatarLocalPath = localPath,
-                    )
-                    if (photoFile != null && localPath == null) {
-                        trackAndDownloadChatPhoto(client, update.chatId, photoFile)
-                    }
-                    publishSortedChats()
-                }
-            }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.chatDraftMessageUpdates.collect { update ->
-                    val existing = rawChats[update.chatId] ?: return@collect
-                    val draftText = extractDraftText(update.draftMessage)
-                    val (order, pinned) = extractMainPosition(update.positions, existing.order, existing.isPinned)
-                    rawChats[update.chatId] = existing.copy(
-                        draftText = draftText,
-                        order = order,
-                        isPinned = pinned,
-                    )
-                    publishSortedChats()
-                }
-            }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.chatNotificationSettingsUpdates.collect { update ->
-                    rawNotificationSettings[update.chatId] = update.notificationSettings
-                    val existing = rawChats[update.chatId] ?: return@collect
-                    rawChats[update.chatId] = existing.copy(
-                        isMuted = update.notificationSettings.muteFor > 0,
-                    )
-                    publishSortedChats()
-                }
-            }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.newMessageUpdates.collect { update ->
-                    val chatId = update.message.chatId
-                    if (_messagesByChat.value.containsKey(chatId)) {
-                        mergeMessages(chatId, listOf(mapMessage(update.message, client)))
-                    }
-                }
-            }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.messageContentUpdates.collect { update ->
-                    updateMessageContentLocally(update.chatId, update.messageId, update.newContent)
-                }
-            }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.deleteMessagesUpdates.collect { update ->
-                    if (update.isPermanent) {
-                        removeMessagesLocally(update.chatId, update.messageIds.toSet())
-                    }
-                }
-            }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.groupCallUpdates.collect { update ->
-                    upsertGroupCall(update.groupCall)
-                }
-            }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.groupCallParticipantUpdates.collect { update ->
-                    upsertGroupCallParticipant(client, update.groupCallId, update.participant)
-                }
-            }
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                client.fileUpdates.collect { update ->
-                    handleFileUpdate(slotId, update.file)
-                }
+            is TelegramClientStartResult.NativeError -> {
+                _authState.value = TelegramAuthState.Error(
+                    code = -2,
+                    message = "Unable to initialize TDLib native engine: ${startResult.message}",
+                )
+                _connectionStatus.value = TelegramConnectionStatus.OFFLINE
             }
         }
-
-        // Strict logging hygiene: fatal only (0) so auth tokens, phone numbers, or codes are never logged
-        client.setLogVerbosityLevel(0)
     }
 
     private suspend fun tearDownClientLocked() {
-        collectorJob?.cancel()
-        collectorJob = null
+        telegramClient.closeSession()
+        clearInMemoryCachesLocked()
+    }
+
+    private fun clearInMemoryCachesLocked() {
         activeUserAvatarFileId = null
-        val previous = activeClient
-        activeClient = null
-        if (previous != null) {
-            runCatching { previous.close() }
-        }
         rawChats.clear()
         rawNotificationSettings.clear()
         avatarFileToChatIds.clear()
         mediaFileToChatMessage.clear()
+        userNameCache.clear()
         groupCallParticipantsMap.clear()
         _chats.value = emptyList()
         _messagesByChat.value = emptyMap()
         _trackedFiles.value = emptyMap()
         _activeGroupCalls.value = emptyMap()
         _currentUser.value = null
+        _connectionStatus.value = TelegramConnectionStatus.OFFLINE
+    }
+
+    private suspend fun handleTelegramUpdate(event: TelegramClientUpdate) {
+        if (event.slotId != activeSlotId) return
+        val client = event.client
+        val slotId = event.slotId
+        when (val update = event.update) {
+            is UpdateAuthorizationState -> {
+                handleAuthorizationState(client, slotId, update.authorizationState)
+            }
+
+            is UpdateConnectionState -> {
+                handleConnectionState(update.state)
+            }
+
+            is UpdateNewChat -> {
+                upsertChat(update.chat)
+                publishSortedChats()
+            }
+
+            is UpdateChatLastMessage -> {
+                val existing = rawChats[update.chatId] ?: return
+                val (order, pinned) = extractMainPosition(update.positions, existing.order, existing.isPinned)
+                val lastMsg = update.lastMessage
+                rawChats[update.chatId] = existing.copy(
+                    lastMessagePreview = lastMsg?.let(::summarizeMessageContent) ?: existing.lastMessagePreview,
+                    lastMessageTimestampSec = lastMsg?.date ?: existing.lastMessageTimestampSec,
+                    isOutgoingLastMessage = lastMsg?.isOutgoing ?: existing.isOutgoingLastMessage,
+                    order = order,
+                    isPinned = pinned,
+                )
+                publishSortedChats()
+            }
+
+            is UpdateChatReadInbox -> {
+                val existing = rawChats[update.chatId] ?: return
+                rawChats[update.chatId] = existing.copy(
+                    unreadCount = update.unreadCount,
+                    lastReadInboxMessageId = update.lastReadInboxMessageId,
+                )
+                publishSortedChats()
+            }
+
+            is UpdateChatReadOutbox -> {
+                val existing = rawChats[update.chatId] ?: return
+                rawChats[update.chatId] = existing.copy(
+                    lastReadOutboxMessageId = update.lastReadOutboxMessageId,
+                )
+                publishSortedChats()
+            }
+
+            is UpdateChatPosition -> {
+                val existing = rawChats[update.chatId] ?: return
+                if (update.position.list is ChatListMain) {
+                    rawChats[update.chatId] = existing.copy(
+                        order = update.position.order,
+                        isPinned = update.position.isPinned,
+                    )
+                    publishSortedChats()
+                }
+            }
+
+            is UpdateChatTitle -> {
+                val existing = rawChats[update.chatId] ?: return
+                rawChats[update.chatId] = existing.copy(title = update.title)
+                publishSortedChats()
+            }
+
+            is UpdateChatPhoto -> {
+                val existing = rawChats[update.chatId] ?: return
+                val photoFile = update.photo?.small
+                val localPath = validLocalPath(photoFile)
+                rawChats[update.chatId] = existing.copy(
+                    avatarFileId = photoFile?.id,
+                    avatarLocalPath = localPath,
+                )
+                if (photoFile != null && localPath == null) {
+                    trackAndDownloadChatPhoto(client, update.chatId, photoFile)
+                }
+                publishSortedChats()
+            }
+
+            is UpdateChatDraftMessage -> {
+                val existing = rawChats[update.chatId] ?: return
+                val draftText = extractDraftText(update.draftMessage)
+                val (order, pinned) = extractMainPosition(update.positions, existing.order, existing.isPinned)
+                rawChats[update.chatId] = existing.copy(
+                    draftText = draftText,
+                    order = order,
+                    isPinned = pinned,
+                )
+                publishSortedChats()
+            }
+
+            is UpdateChatNotificationSettings -> {
+                rawNotificationSettings[update.chatId] = update.notificationSettings
+                val existing = rawChats[update.chatId] ?: return
+                rawChats[update.chatId] = existing.copy(
+                    isMuted = update.notificationSettings.muteFor > 0,
+                )
+                publishSortedChats()
+            }
+
+            is UpdateNewMessage -> {
+                val chatId = update.message.chatId
+                if (_messagesByChat.value.containsKey(chatId)) {
+                    mergeMessages(chatId, listOf(mapMessage(update.message, client)))
+                }
+            }
+
+            is UpdateMessageContent -> {
+                updateMessageContentLocally(update.chatId, update.messageId, update.newContent)
+            }
+
+            is UpdateDeleteMessages -> {
+                if (update.isPermanent) {
+                    removeMessagesLocally(update.chatId, update.messageIds.toSet())
+                }
+            }
+
+            is UpdateGroupCall -> {
+                upsertGroupCall(update.groupCall)
+            }
+
+            is UpdateGroupCallParticipant -> {
+                upsertGroupCallParticipant(client, update.groupCallId, update.participant)
+            }
+
+            is UpdateFile -> {
+                handleFileUpdate(slotId, update.file)
+            }
+
+            else -> Unit
+        }
     }
 
     private suspend fun handleAuthorizationState(
         client: TdlClient,
         slotId: Long,
-        credentials: TdLibCredentials,
         state: AuthorizationState,
     ) {
         when (state) {
             is AuthorizationStateWaitTdlibParameters -> {
+                // TelegramClient automatically dispatches setTdlibParameters for this state.
                 _authState.value = TelegramAuthState.Initializing
-                val dbDir = resolveSlotDirectory(slotId, "db")
-                val filesDir = resolveSlotDirectory(slotId, "files")
-                val dbKey = keyStore.getOrCreateDatabaseKey(slotId)
-                val result = client.setTdlibParameters(
-                    useTestDc = false,
-                    databaseDirectory = dbDir.absolutePath,
-                    filesDirectory = filesDir.absolutePath,
-                    databaseEncryptionKey = dbKey,
-                    useFileDatabase = true,
-                    useChatInfoDatabase = true,
-                    useMessageDatabase = true,
-                    useSecretChats = true,
-                    apiId = credentials.apiId,
-                    apiHash = credentials.apiHash,
-                    systemLanguageCode = Locale.getDefault().language.ifBlank { "en" },
-                    deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
-                    systemVersion = "Android ${Build.VERSION.RELEASE}",
-                    applicationVersion = BuildConfig.VERSION_NAME,
-                )
-                if (result is TdlResult.Failure) {
-                    _authState.value = TelegramAuthState.Error(
-                        code = result.code,
-                        message = mapFailure(result.code, result.message).friendlyMessage,
-                    )
-                }
             }
 
             is AuthorizationStateWaitPhoneNumber -> _authState.value = TelegramAuthState.WaitPhoneNumber
@@ -1076,7 +1026,6 @@ class TdLibEngine(
             is ConnectionStateConnecting -> TelegramConnectionStatus.CONNECTING
             is ConnectionStateUpdating -> TelegramConnectionStatus.UPDATING
             is ConnectionStateReady -> TelegramConnectionStatus.READY
-            else -> TelegramConnectionStatus.OFFLINE
         }
     }
 
@@ -1131,7 +1080,6 @@ class TdLibEngine(
             is ChatTypeSecret -> TelegramChatKind.SECRET
             is ChatTypeBasicGroup -> TelegramChatKind.GROUP
             is ChatTypeSupergroup -> if (type.isChannel) TelegramChatKind.CHANNEL else TelegramChatKind.GROUP
-            else -> TelegramChatKind.PRIVATE
         }
         val (order, pinned) = extractMainPosition(chat.positions, 0L, false)
         val photoFile = chat.photo?.small
@@ -1355,7 +1303,6 @@ class TdLibEngine(
             val title = rawChats[sender.chatId]?.title ?: "Channel"
             "c_${sender.chatId}" to title
         }
-        else -> "unknown" to if (fallbackOutgoing) "You" else "Telegram"
     }
 
     private fun mergeMessages(chatId: Long, incoming: List<TelegramMessageItem>) {
@@ -1409,25 +1356,6 @@ class TdLibEngine(
     private fun extractDraftText(draft: DraftMessage?): String? {
         val textContent = draft?.content as? DraftMessageContentText ?: return null
         return textContent.text.text.takeIf { it.isNotBlank() }
-    }
-
-    private fun resolveSlotDirectory(slotId: Long, subDir: String): File {
-        require(slotId > 0L) { "Invalid account slot ID" }
-        val baseDir = File(context.filesDir, "tdlib").apply { mkdirs() }
-        val target = File(baseDir, "slot_$slotId/$subDir")
-        val canonicalBase = baseDir.canonicalPath + File.separator
-        require(target.canonicalPath.startsWith(canonicalBase)) { "Slot directory escaped base path" }
-        target.mkdirs()
-        return target
-    }
-
-    private fun deleteSlotStorage(slotId: Long) {
-        val baseDir = File(context.filesDir, "tdlib")
-        val slotDir = File(baseDir, "slot_$slotId")
-        val canonicalBase = baseDir.canonicalPath + File.separator
-        if (slotDir.canonicalPath.startsWith(canonicalBase) && slotDir.exists()) {
-            slotDir.deleteRecursively()
-        }
     }
 
     private fun validLocalPath(file: TdFile?): String? {
@@ -1576,6 +1504,16 @@ class TdLibEngine(
         val upper = message.uppercase(Locale.US)
         val isExpired = upper.contains("PHONE_CODE_EXPIRED")
         val friendly = when {
+            upper.contains("CLIENT_NOT_READY") ->
+                "Telegram engine is not connected yet."
+            upper.contains("PHONE_NUMBER_FORMAT") ->
+                "Enter your full phone number with international country code (e.g., +15551234567)."
+            upper.contains("EMPTY_CODE") ->
+                "Enter the verification code sent by Telegram."
+            upper.contains("EMPTY_PASSWORD") ->
+                "Enter your Telegram two-step verification password."
+            upper.contains("FIRSTNAME_INVALID") ->
+                "Enter your first name to complete sign-up."
             upper.contains("PHONE_NUMBER_INVALID") ->
                 "That phone number is invalid. Include your international country code (e.g., +1…)."
             upper.contains("PHONE_NUMBER_BANNED") ->

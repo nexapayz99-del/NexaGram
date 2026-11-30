@@ -10,6 +10,7 @@ import com.example.data.telegram.Phase2TdLibGateway
 import com.example.data.telegram.TdLibEngine
 import com.example.data.telegram.TdLibGateway
 import com.example.data.telegram.TdLibKeyStore
+import com.example.data.telegram.TelegramClient
 
 class AppContainer(application: Application) {
     private val database: NexagramDatabase = NexagramDatabase.getInstance(application)
@@ -20,10 +21,13 @@ class AppContainer(application: Application) {
     val chatFolderRepository: ChatFolderRepository = ChatFolderRepository(database.chatFolderDao())
     val localStorageInspector: LocalStorageInspector = LocalStorageInspector(application)
     val tdLibGateway: TdLibGateway = Phase2TdLibGateway()
-    val tdLibEngine: TdLibEngine = TdLibEngine(
+    val telegramClient: TelegramClient = TelegramClient.getInstance(
         context = application,
-        accountDao = database.telegramAccountDao(),
         keyStore = tdLibKeyStore,
+    )
+    val tdLibEngine: TdLibEngine = TdLibEngine(
+        telegramClient = telegramClient,
+        accountDao = database.telegramAccountDao(),
     )
 }
 

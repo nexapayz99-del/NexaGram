@@ -27,13 +27,19 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -47,7 +53,10 @@ import androidx.navigation.navArgument
 import com.example.AppContainer
 import com.example.R
 import com.example.data.preferences.NavigationAppearance
+import com.example.data.telegram.TelegramClientAuthState
+import com.example.ui.screens.auth.AuthPasswordScreen
 import com.example.ui.screens.auth.LoginScreen
+import com.example.ui.screens.auth.OtpEntryScreen
 import com.example.ui.screens.auth.TelegramAuthViewModel
 import com.example.ui.screens.chats.ChatDetailScreen
 import com.example.ui.screens.chats.ChatDetailViewModel
@@ -63,11 +72,14 @@ import com.example.ui.screens.settings.SettingsViewModel
 import com.example.ui.screens.splash.SplashScreen
 import com.example.ui.screens.vault.MessageVaultScreen
 import com.example.ui.screens.vault.VaultViewModel
+import kotlinx.coroutines.launch
 
 object NexagramRoute {
     const val SPLASH = "splash"
     const val CHATS = "chats"
     const val AUTH = "auth"
+    const val OTP_ENTRY = "auth/otp"
+    const val AUTH_PASSWORD = "auth/password"
     const val CHAT_DETAIL = "chat_detail/{chatId}"
     const val VAULT = "vault"
     const val PRIVACY = "privacy"
@@ -75,7 +87,24 @@ object NexagramRoute {
     const val APPEARANCE = "appearance"
     const val MEDIA_MANAGER = "media_manager"
 
+    val authFlowRoutes: Set<String> = setOf(AUTH, OTP_ENTRY, AUTH_PASSWORD)
+
     fun chatDetail(chatId: Long): String = "chat_detail/$chatId"
+}
+
+/**
+ * Resolves the target navigation route for a given [TelegramClientAuthState].
+ * Returns `null` for transient [TelegramClientAuthState.Initializing] or [TelegramClientAuthState.Error]
+ * states so the current auth screen remains visible for progress or inline error recovery.
+ */
+fun resolveAuthRoute(state: TelegramClientAuthState): String? = when (state) {
+    is TelegramClientAuthState.WaitingForPhone,
+    is TelegramClientAuthState.WaitingForRegistration -> NexagramRoute.AUTH
+    is TelegramClientAuthState.WaitingForCode -> NexagramRoute.OTP_ENTRY
+    is TelegramClientAuthState.WaitingForPassword -> NexagramRoute.AUTH_PASSWORD
+    is TelegramClientAuthState.Authenticated -> NexagramRoute.CHATS
+    is TelegramClientAuthState.Initializing,
+    is TelegramClientAuthState.Error -> null
 }
 
 enum class TopLevelDestination(
@@ -251,6 +280,62 @@ private fun NexagramNavHost(
     onNavigateTopLevel: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val telegramAuthState by appContainer.telegramClient.authState.collectAsStateWithLifecycle()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    var lastRoutedStep by remember { mutableStateOf<TelegramClientAuthState?>(null) }
+
+    // Immediately redirect UI back to LoginScreen whenever TelegramClient.logout() completes
+    LaunchedEffect(appContainer.telegramClient) {
+        appContainer.telegramClient.logoutEvents.collect {
+            lastRoutedStep = null
+            navController.navigate(NexagramRoute.AUTH) {
+                popUpTo(NexagramRoute.CHATS) { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+    }
+
+    // Main navigation observer reacting to TelegramClient.authState to route automatically
+    // between LoginScreen, OtpEntryScreen, AuthPasswordScreen, and ChatsScreen.
+    LaunchedEffect(telegramAuthState, currentRoute) {
+        if (currentRoute !in NexagramRoute.authFlowRoutes) {
+            lastRoutedStep = null
+            return@LaunchedEffect
+        }
+        val targetRoute = resolveAuthRoute(telegramAuthState) ?: return@LaunchedEffect
+        if (lastRoutedStep == telegramAuthState) return@LaunchedEffect
+        lastRoutedStep = telegramAuthState
+
+        if (currentRoute == targetRoute) return@LaunchedEffect
+        when (targetRoute) {
+            NexagramRoute.AUTH -> {
+                val popped = navController.popBackStack(NexagramRoute.AUTH, inclusive = false)
+                if (!popped) {
+                    navController.navigate(NexagramRoute.AUTH) {
+                        launchSingleTop = true
+                    }
+                }
+            }
+            NexagramRoute.OTP_ENTRY -> {
+                navController.navigate(NexagramRoute.OTP_ENTRY) {
+                    launchSingleTop = true
+                }
+            }
+            NexagramRoute.AUTH_PASSWORD -> {
+                navController.navigate(NexagramRoute.AUTH_PASSWORD) {
+                    launchSingleTop = true
+                }
+            }
+            NexagramRoute.CHATS -> {
+                navController.navigate(NexagramRoute.CHATS) {
+                    popUpTo(NexagramRoute.AUTH) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = NexagramRoute.SPLASH,
@@ -297,6 +382,40 @@ private fun NexagramNavHost(
                         popUpTo(NexagramRoute.AUTH) { inclusive = true }
                         launchSingleTop = true
                     }
+                },
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToOtp = {
+                    navController.navigate(NexagramRoute.OTP_ENTRY) {
+                        launchSingleTop = true
+                    }
+                },
+                onNavigateToPassword = {
+                    navController.navigate(NexagramRoute.AUTH_PASSWORD) {
+                        launchSingleTop = true
+                    }
+                },
+            )
+        }
+
+        composable(NexagramRoute.OTP_ENTRY) {
+            val scope = rememberCoroutineScope()
+            OtpEntryScreen(
+                telegramClient = appContainer.telegramClient,
+                onChangePhoneNumber = {
+                    scope.launch { appContainer.tdLibEngine.resetToPhoneEntry() }
+                    navController.popBackStack(NexagramRoute.AUTH, inclusive = false)
+                },
+                onNavigateBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(NexagramRoute.AUTH_PASSWORD) {
+            val scope = rememberCoroutineScope()
+            AuthPasswordScreen(
+                telegramClient = appContainer.telegramClient,
+                onChangePhoneNumber = {
+                    scope.launch { appContainer.tdLibEngine.resetToPhoneEntry() }
+                    navController.popBackStack(NexagramRoute.AUTH, inclusive = false)
                 },
                 onNavigateBack = { navController.popBackStack() },
             )

@@ -132,6 +132,8 @@ fun LoginScreen(
     viewModel: TelegramAuthViewModel,
     onAuthenticated: () -> Unit,
     onNavigateBack: () -> Unit,
+    onNavigateToOtp: () -> Unit = {},
+    onNavigateToPassword: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -144,7 +146,7 @@ fun LoginScreen(
     var firstNameInput by rememberSaveable { mutableStateOf("") }
     var lastNameInput by rememberSaveable { mutableStateOf("") }
 
-    // Clear sensitive inputs whenever auth step changes and auto-navigate once Ready
+    // Clear sensitive inputs whenever auth step changes (routing is owned centrally by NexagramNavigation)
     LaunchedEffect(uiState.authState) {
         if (uiState.authState !is TelegramAuthState.WaitCode) {
             otpInput = ""
@@ -307,48 +309,70 @@ fun LoginScreen(
                         }
 
                         is TelegramAuthState.WaitCode -> {
-                            OtpEntryStepCard(
-                                state = state,
-                                otpInput = otpInput,
-                                isSubmitting = uiState.isSubmitting,
-                                isExpiredCodeError = uiState.isExpiredCodeError,
-                                onOtpChange = { digits ->
-                                    otpInput = digits
-                                    viewModel.clearFeedback()
-                                    val expectedLen = state.codeLength.coerceIn(4, 8)
-                                    if (digits.length == expectedLen && !uiState.isSubmitting) {
-                                        viewModel.submitCode(digits)
-                                    }
-                                },
-                                onSubmit = { viewModel.submitCode(otpInput) },
-                                onResendCode = {
-                                    otpInput = ""
-                                    viewModel.resendCode()
-                                },
-                                onChangePhone = {
-                                    otpInput = ""
-                                    viewModel.resetToPhoneStep()
-                                },
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                OutlinedButton(
+                                    onClick = onNavigateToOtp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("login_open_otp_screen_button"),
+                                ) {
+                                    Text("Open Dedicated 6-Digit OTP Screen")
+                                }
+                                OtpEntryStepCard(
+                                    state = state,
+                                    otpInput = otpInput,
+                                    isSubmitting = uiState.isSubmitting,
+                                    isExpiredCodeError = uiState.isExpiredCodeError,
+                                    onOtpChange = { digits ->
+                                        otpInput = digits
+                                        viewModel.clearFeedback()
+                                        val expectedLen = state.codeLength.coerceIn(4, 8)
+                                        if (digits.length == expectedLen && !uiState.isSubmitting) {
+                                            viewModel.submitCode(digits)
+                                        }
+                                    },
+                                    onSubmit = { viewModel.submitCode(otpInput) },
+                                    onResendCode = {
+                                        otpInput = ""
+                                        viewModel.resendCode()
+                                    },
+                                    onChangePhone = {
+                                        otpInput = ""
+                                        viewModel.resetToPhoneStep()
+                                    },
+                                )
+                            }
                         }
 
                         is TelegramAuthState.WaitPassword -> {
-                            PasswordStepCard(
-                                state = state,
-                                passwordInput = passwordInput,
-                                passwordVisible = passwordVisible,
-                                isSubmitting = uiState.isSubmitting,
-                                onPasswordChange = {
-                                    passwordInput = it
-                                    viewModel.clearFeedback()
-                                },
-                                onToggleVisibility = { passwordVisible = !passwordVisible },
-                                onSubmit = { viewModel.submitPassword(passwordInput) },
-                                onChangePhone = {
-                                    passwordInput = ""
-                                    viewModel.resetToPhoneStep()
-                                },
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                OutlinedButton(
+                                    onClick = onNavigateToPassword,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("login_open_password_screen_button"),
+                                ) {
+                                    Text("Open Dedicated 2FA Password Screen")
+                                }
+                                PasswordStepCard(
+                                    state = state,
+                                    passwordInput = passwordInput,
+                                    passwordVisible = passwordVisible,
+                                    isSubmitting = uiState.isSubmitting,
+                                    onPasswordChange = {
+                                        passwordInput = it
+                                        viewModel.clearFeedback()
+                                    },
+                                    onToggleVisibility = { passwordVisible = !passwordVisible },
+                                    onSubmit = { viewModel.submitPassword(passwordInput) },
+                                    onChangePhone = {
+                                        passwordInput = ""
+                                        viewModel.resetToPhoneStep()
+                                    },
+                                )
+                            }
                         }
 
                         is TelegramAuthState.WaitRegistration -> {

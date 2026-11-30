@@ -62,4 +62,34 @@
     <string name="settings_storage_section">Local Storage &amp; Cache</string>
     <string name="settings_architecture_section">Build &amp; Architecture</string>
     <string name="settings_clear_cache_success">App cache cleared</string>
+
+    <!-- OTP Entry Screen -->
+    <string name="otp_screen_title">Verify Code</string>
+    <string name="otp_card_heading">Enter 6-Digit Code</string>
+    <string name="otp_card_subtitle_phone">Enter the verification code Telegram sent to %1$s.</string>
+    <string name="otp_card_subtitle_generic">Enter the verification code sent by Telegram.</string>
+    <string name="otp_waiting_for_tdlib_state">Waiting for Telegram code prompt…</string>
+    <string name="otp_short_code_hint">Telegram sent a %1$d-digit code — tap Verify Code once entered.</string>
+    <string name="otp_verify_button">Verify Code</string>
+    <string name="otp_change_number_button">Change Number</string>
+    <string name="otp_resend_button">Resend Code</string>
+    <string name="otp_resend_countdown">Resend in %1$ds</string>
+    <string name="cd_otp_navigate_back">Navigate back to phone entry</string>
+    <string name="cd_otp_six_digit_input">Six digit Telegram verification code input</string>
+
+    <!-- 2FA Password Entry Screen -->
+    <string name="password_screen_title">Two-Step Verification</string>
+    <string name="password_banner_title">Cloud Password Protected</string>
+    <string name="password_banner_body">Verified directly with Telegram servers via TDLib. Your password is never logged or stored.</string>
+    <string name="password_card_heading">Enter 2FA Password</string>
+    <string name="password_card_subtitle">Your Telegram account is protected with an additional cloud password.</string>
+    <string name="password_hint_label">Password hint: %1$s</string>
+    <string name="password_recovery_email_label">Recovery email configured: %1$s</string>
+    <string name="password_input_label">2FA cloud password</string>
+    <string name="password_input_placeholder">Enter your Telegram cloud password</string>
+    <string name="password_unlock_button">Unlock Telegram Account</string>
+    <string name="password_change_phone_button">Use Different Phone Number</string>
+    <string name="cd_password_navigate_back">Navigate back from password verification</string>
+    <string name="cd_password_show">Show password</string>
+    <string name="cd_password_hide">Hide password</string>
 </resources>
