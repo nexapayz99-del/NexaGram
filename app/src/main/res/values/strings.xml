@@ -1,0 +1,65 @@
+<resources>
+    <string name="app_name">Nexagram</string>
+    <string name="brand_wordmark">NEXAGRAM</string>
+    <string name="brand_tagline">Your Telegram, Your Rules.</string>
+    <string name="phase_badge">Phase 1 · Core Foundation</string>
+
+    <!-- Navigation -->
+    <string name="nav_chats">Chats</string>
+    <string name="nav_vault">Vault</string>
+    <string name="nav_privacy">Privacy</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Content descriptions -->
+    <string name="cd_nexagram_emblem">Nexagram royal shield emblem</string>
+    <string name="cd_search_chats">Search folders and local entries</string>
+    <string name="cd_close_search">Close search</string>
+    <string name="cd_add_folder">Create chat folder</string>
+    <string name="cd_archive_message">Archive message to vault</string>
+    <string name="cd_copy_report">Copy evidence report</string>
+    <string name="cd_delete_entry">Delete vault entry</string>
+    <string name="cd_privacy_backdrop">Royal blue geometric shield backdrop</string>
+    <string name="cd_tdlib_status">TDLib integration status</string>
+    <string name="cd_clear_cache">Clear local cache</string>
+
+    <!-- Chats Screen -->
+    <string name="chats_tdlib_banner_title">Telegram Engine Pending (Phase 2)</string>
+    <string name="chats_tdlib_banner_body">TDLib native binaries and Telegram API credentials are not linked in Phase 1. Nexagram will never simulate a live Telegram connection.</string>
+    <string name="chats_readiness_button">SDK &amp; Readiness</string>
+    <string name="chats_folders_button">Manage Folders</string>
+    <string name="chats_empty_title">No Telegram Chats Connected</string>
+    <string name="chats_empty_subtitle">Your private chats, groups, and channels for “%1$s” will appear here after TDLib authentication is integrated in Phase 2.</string>
+    <string name="chats_quick_vault">Open Message Vault</string>
+    <string name="chats_quick_privacy">Configure Privacy Rules</string>
+
+    <!-- Message Vault -->
+    <string name="vault_title">Message Vault</string>
+    <string name="vault_subtitle">Tamper-evident local archive for important messages, scam alerts, and impersonation records.</string>
+    <string name="vault_search_hint">Search sender, handle, chat, or message…</string>
+    <string name="vault_empty_title">Your Local Vault Is Empty</string>
+    <string name="vault_empty_body">Archive eligible messages or scam evidence locally with preserved sender info, exact timestamps, and SHA-256 verification hashes.</string>
+    <string name="vault_add_entry">Archive Message</string>
+    <string name="vault_policy_note">Protected and self-destructing media restrictions are always respected.</string>
+
+    <!-- Privacy Dashboard -->
+    <string name="privacy_title">Privacy Suite</string>
+    <string name="privacy_score_label">Local Privacy Posture</string>
+    <string name="privacy_active_section">Active On-Device Controls</string>
+    <string name="privacy_telegram_section">Telegram Account Rules (Staged for TDLib)</string>
+    <string name="privacy_voice_section">Voice Chat Transparency</string>
+    <string name="privacy_screen_security_title">Screen Security (FLAG_SECURE)</string>
+    <string name="privacy_screen_security_desc">Block screenshots and hide Nexagram content in the recent apps switcher immediately.</string>
+    <string name="privacy_chat_preview_title">Private Chat Previews</string>
+    <string name="privacy_chat_preview_desc">Allow peeking at incoming conversations locally without triggering read receipts.</string>
+    <string name="privacy_protected_media_title">Protected Media Compliance</string>
+    <string name="privacy_protected_media_desc">Always enforced. Nexagram never bypasses Telegram protected or self-destructing media limits.</string>
+    <string name="privacy_non_blinking_mic_title">Non-Blinking Microphone Indicator</string>
+    <string name="privacy_non_blinking_mic_desc">OFF by default. Active transmission and mute states are always displayed accurately.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_appearance_section">Appearance &amp; Typography</string>
+    <string name="settings_storage_section">Local Storage &amp; Cache</string>
+    <string name="settings_architecture_section">Build &amp; Architecture</string>
+    <string name="settings_clear_cache_success">App cache cleared</string>
+</resources>

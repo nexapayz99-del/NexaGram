@@ -1,0 +1,6 @@
+{
+  "name": "Nexagram",
+  "description": "Your Telegram, Your Rules. A privacy-focused third-party Android Telegram client with a Royal Blue and Silver Material 3 interface, local Message Vault, and Privacy Suite.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

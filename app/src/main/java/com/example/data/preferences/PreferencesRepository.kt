@@ -1,0 +1,141 @@
+package com.example.data.preferences
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.ui.theme.FontProfile
+import com.example.ui.theme.ThemeMode
+import java.io.IOException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+
+private val Context.nexagramDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "nexagram_preferences"
+)
+
+class PreferencesRepository(private val context: Context) {
+
+    private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val FONT_PROFILE = stringPreferencesKey("font_profile")
+        val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
+        val CHAT_BUBBLE_STYLE = stringPreferencesKey("chat_bubble_style")
+        val ONLINE_VISIBILITY = stringPreferencesKey("online_visibility")
+        val LAST_SEEN_VISIBILITY = stringPreferencesKey("last_seen_visibility")
+        val PROFILE_PHOTO_VISIBILITY = stringPreferencesKey("profile_photo_visibility")
+        val FORWARDED_LINK_PRIVACY = stringPreferencesKey("forwarded_link_privacy")
+        val CHAT_PREVIEWS_ENABLED = booleanPreferencesKey("chat_previews_enabled")
+        val NOTIFICATION_PRIVACY = stringPreferencesKey("notification_privacy")
+        val SCREEN_SECURITY = booleanPreferencesKey("screen_security")
+        val NON_BLINKING_MIC = booleanPreferencesKey("non_blinking_mic")
+        val MIC_APPEARANCE = stringPreferencesKey("mic_appearance")
+        val AUTO_DOWNLOAD_WIFI_ONLY = booleanPreferencesKey("auto_download_wifi_only")
+        val MEDIA_RETENTION_DAYS = intPreferencesKey("media_retention_days")
+        val MAX_CACHE_LIMIT_MB = intPreferencesKey("max_cache_limit_mb")
+    }
+
+    val preferencesFlow: Flow<NexagramPreferences> = context.nexagramDataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { prefs ->
+            NexagramPreferences(
+                themeMode = prefs[Keys.THEME_MODE].toEnumOrDefault(ThemeMode.SYSTEM),
+                fontProfile = prefs[Keys.FONT_PROFILE].toEnumOrDefault(FontProfile.ROYAL_OUTFIT),
+                useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: false,
+                chatBubbleStyle = prefs[Keys.CHAT_BUBBLE_STYLE].toEnumOrDefault(ChatBubbleStyle.MODERN),
+                onlineVisibility = prefs[Keys.ONLINE_VISIBILITY].toEnumOrDefault(VisibilityRule.MY_CONTACTS),
+                lastSeenVisibility = prefs[Keys.LAST_SEEN_VISIBILITY].toEnumOrDefault(VisibilityRule.MY_CONTACTS),
+                profilePhotoVisibility = prefs[Keys.PROFILE_PHOTO_VISIBILITY].toEnumOrDefault(VisibilityRule.MY_CONTACTS),
+                forwardedLinkPrivacy = prefs[Keys.FORWARDED_LINK_PRIVACY].toEnumOrDefault(VisibilityRule.NOBODY),
+                chatPreviewsEnabled = prefs[Keys.CHAT_PREVIEWS_ENABLED] ?: true,
+                notificationPrivacyMode = prefs[Keys.NOTIFICATION_PRIVACY].toEnumOrDefault(NotificationPrivacyMode.SENDER_ONLY),
+                screenSecurityEnabled = prefs[Keys.SCREEN_SECURITY] ?: false,
+                nonBlinkingMicIndicator = prefs[Keys.NON_BLINKING_MIC] ?: false,
+                micAppearanceStyle = prefs[Keys.MIC_APPEARANCE].toEnumOrDefault(MicAppearanceStyle.CLASSIC_SILVER),
+                autoDownloadWifiOnly = prefs[Keys.AUTO_DOWNLOAD_WIFI_ONLY] ?: true,
+                mediaRetentionDays = prefs[Keys.MEDIA_RETENTION_DAYS] ?: 30,
+                maxCacheLimitMb = prefs[Keys.MAX_CACHE_LIMIT_MB] ?: 512,
+            )
+        }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.nexagramDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setFontProfile(profile: FontProfile) {
+        context.nexagramDataStore.edit { it[Keys.FONT_PROFILE] = profile.name }
+    }
+
+    suspend fun setUseDynamicColor(enabled: Boolean) {
+        context.nexagramDataStore.edit { it[Keys.USE_DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setChatBubbleStyle(style: ChatBubbleStyle) {
+        context.nexagramDataStore.edit { it[Keys.CHAT_BUBBLE_STYLE] = style.name }
+    }
+
+    suspend fun setOnlineVisibility(rule: VisibilityRule) {
+        context.nexagramDataStore.edit { it[Keys.ONLINE_VISIBILITY] = rule.name }
+    }
+
+    suspend fun setLastSeenVisibility(rule: VisibilityRule) {
+        context.nexagramDataStore.edit { it[Keys.LAST_SEEN_VISIBILITY] = rule.name }
+    }
+
+    suspend fun setProfilePhotoVisibility(rule: VisibilityRule) {
+        context.nexagramDataStore.edit { it[Keys.PROFILE_PHOTO_VISIBILITY] = rule.name }
+    }
+
+    suspend fun setForwardedLinkPrivacy(rule: VisibilityRule) {
+        context.nexagramDataStore.edit { it[Keys.FORWARDED_LINK_PRIVACY] = rule.name }
+    }
+
+    suspend fun setChatPreviewsEnabled(enabled: Boolean) {
+        context.nexagramDataStore.edit { it[Keys.CHAT_PREVIEWS_ENABLED] = enabled }
+    }
+
+    suspend fun setNotificationPrivacyMode(mode: NotificationPrivacyMode) {
+        context.nexagramDataStore.edit { it[Keys.NOTIFICATION_PRIVACY] = mode.name }
+    }
+
+    suspend fun setScreenSecurityEnabled(enabled: Boolean) {
+        context.nexagramDataStore.edit { it[Keys.SCREEN_SECURITY] = enabled }
+    }
+
+    suspend fun setNonBlinkingMicIndicator(enabled: Boolean) {
+        context.nexagramDataStore.edit { it[Keys.NON_BLINKING_MIC] = enabled }
+    }
+
+    suspend fun setMicAppearanceStyle(style: MicAppearanceStyle) {
+        context.nexagramDataStore.edit { it[Keys.MIC_APPEARANCE] = style.name }
+    }
+
+    suspend fun setAutoDownloadWifiOnly(enabled: Boolean) {
+        context.nexagramDataStore.edit { it[Keys.AUTO_DOWNLOAD_WIFI_ONLY] = enabled }
+    }
+
+    suspend fun setMediaRetentionDays(days: Int) {
+        context.nexagramDataStore.edit { it[Keys.MEDIA_RETENTION_DAYS] = days }
+    }
+
+    suspend fun setMaxCacheLimitMb(limitMb: Int) {
+        context.nexagramDataStore.edit { it[Keys.MAX_CACHE_LIMIT_MB] = limitMb }
+    }
+
+    private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T {
+        if (this.isNullOrBlank()) return default
+        return runCatching { enumValueOf<T>(this) }.getOrDefault(default)
+    }
+}

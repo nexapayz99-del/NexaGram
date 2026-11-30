@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Nexagram" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">#071C3B</item>
+    </style>
+</resources>
