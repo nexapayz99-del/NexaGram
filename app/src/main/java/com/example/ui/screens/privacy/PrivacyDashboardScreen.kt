@@ -1,0 +1,598 @@
+package com.example.ui.screens.privacy
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ForwardToInbox
+import androidx.compose.material.icons.filled.GppGood
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PhonelinkLock
+import androidx.compose.material.icons.filled.RemoveRedEye
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.example.data.preferences.MicAppearanceStyle
+import com.example.data.preferences.NotificationPrivacyMode
+import com.example.data.preferences.VisibilityRule
+import com.example.ui.components.IconBadge
+import com.example.ui.components.NexagramCard
+import com.example.ui.components.NexagramSectionHeader
+import com.example.ui.components.StatusPill
+import com.example.ui.theme.LocalNexagramColors
+
+private enum class VisibilityTarget(val title: String, val subtitle: String) {
+    ONLINE("Online Status", "Official Telegram online indicator visibility"),
+    LAST_SEEN("Last Seen Timestamp", "Official Telegram last-seen precision rule"),
+    PROFILE_PHOTO("Profile Photo", "Control who can view your Telegram profile photo"),
+    FORWARDED_LINKS("Forwarded Message Links", "Control whether forwarded messages link back to your account"),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PrivacyDashboardScreen(
+    viewModel: PrivacyViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    val ext = LocalNexagramColors.current
+    val privacyScore = remember(prefs) { prefs.computePrivacyScore() }
+
+    var activePicker by remember { mutableStateOf<VisibilityTarget?>(null) }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        TopAppBar(
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+            ),
+            title = {
+                Column {
+                    Text(
+                        text = stringResource(R.string.privacy_title),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    )
+                    Text(
+                        text = "On-Device Protection & Official Telegram Controls",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+        )
+
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 680.dp),
+            ) {
+                // Privacy Posture Hero Card with generated geometric royal backdrop
+                item(key = "privacy_hero") {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = Color(0xFF071C3B),
+                        border = BorderStroke(1.dp, Color(0x5594B8FF)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_royal_vault_backdrop),
+                                contentDescription = stringResource(R.string.cd_privacy_backdrop),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .alpha(0.42f),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(
+                                        Brush.linearGradient(
+                                            colors = listOf(
+                                                Color(0xDD071838),
+                                                Color(0xCC123285),
+                                            )
+                                        )
+                                    ),
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.privacy_score_label),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Color(0xFFDCE6FA),
+                                    )
+                                    StatusPill(
+                                        label = when {
+                                            privacyScore >= 80 -> "Hardened"
+                                            privacyScore >= 55 -> "Balanced"
+                                            else -> "Relaxed"
+                                        },
+                                        dotColor = if (privacyScore >= 70) Color(0xFF34D399) else Color(0xFFFBBF24),
+                                        containerColor = Color(0x33000000),
+                                        contentColor = Color.White,
+                                    )
+                                }
+
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    Text(
+                                        text = "$privacyScore",
+                                        style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White,
+                                        modifier = Modifier.testTag("privacy_score_value"),
+                                    )
+                                    Text(
+                                        text = " / 100",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = Color(0xFFB8C7DC),
+                                        modifier = Modifier.padding(bottom = 6.dp),
+                                    )
+                                }
+
+                                LinearProgressIndicator(
+                                    progress = { privacyScore / 100f },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(50)),
+                                    color = Color(0xFF6B9EFF),
+                                    trackColor = Color(0x40FFFFFF),
+                                )
+
+                                Text(
+                                    text = if (prefs.screenSecurityEnabled) {
+                                        "Screen Security (FLAG_SECURE) is active on this device."
+                                    } else {
+                                        "Tip: Enable Screen Security below to block screenshots and recents previews."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFC8D7F2),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Active On-Device Privacy Controls
+                item(key = "active_controls_header") {
+                    NexagramSectionHeader(
+                        title = stringResource(R.string.privacy_active_section),
+                        badge = "Live Now",
+                    )
+                }
+
+                item(key = "active_controls_card") {
+                    NexagramCard {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            PrivacySwitchRow(
+                                icon = Icons.Filled.PhonelinkLock,
+                                title = stringResource(R.string.privacy_screen_security_title),
+                                description = stringResource(R.string.privacy_screen_security_desc),
+                                checked = prefs.screenSecurityEnabled,
+                                onCheckedChange = viewModel::setScreenSecurityEnabled,
+                                testTag = "privacy_screen_security_switch",
+                            )
+                            HorizontalDivider(
+                                color = ext.silverHairline,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                            PrivacySwitchRow(
+                                icon = Icons.Filled.RemoveRedEye,
+                                title = stringResource(R.string.privacy_chat_preview_title),
+                                description = stringResource(R.string.privacy_chat_preview_desc),
+                                checked = prefs.chatPreviewsEnabled,
+                                onCheckedChange = viewModel::setChatPreviewsEnabled,
+                                testTag = "privacy_chat_preview_switch",
+                            )
+                            HorizontalDivider(
+                                color = ext.silverHairline,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+
+                            // Notification Privacy Selector
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconBadge(
+                                        icon = Icons.Filled.NotificationsOff,
+                                        contentDescription = null,
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text("Notification Privacy", style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            text = prefs.notificationPrivacyMode.summary,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    NotificationPrivacyMode.entries.forEach { mode ->
+                                        val selected = prefs.notificationPrivacyMode == mode
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { viewModel.setNotificationPrivacyMode(mode) },
+                                            label = {
+                                                Text(
+                                                    text = mode.label,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                )
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                            ),
+                                            modifier = Modifier.testTag("notif_privacy_${mode.name.lowercase()}"),
+                                        )
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(
+                                color = ext.silverHairline,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+
+                            // Non-bypassable Protected Media Compliance Indicator
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconBadge(
+                                    icon = Icons.Filled.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = ext.verified,
+                                    containerColor = ext.verified.copy(alpha = 0.14f),
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.privacy_protected_media_title),
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.privacy_protected_media_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                StatusPill(label = "Enforced", dotColor = ext.verified)
+                            }
+                        }
+                    }
+                }
+
+                // Official Telegram Account Privacy Rules (Staged for TDLib Sync)
+                item(key = "telegram_rules_header") {
+                    NexagramSectionHeader(
+                        title = stringResource(R.string.privacy_telegram_section),
+                        badge = "Saved Locally",
+                    )
+                }
+
+                item(key = "telegram_rules_card") {
+                    NexagramCard {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            PrivacyRuleRow(
+                                icon = Icons.Filled.Visibility,
+                                title = "Online Status",
+                                value = prefs.onlineVisibility.label,
+                                onClick = { activePicker = VisibilityTarget.ONLINE },
+                                testTag = "privacy_rule_online",
+                            )
+                            HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
+                            PrivacyRuleRow(
+                                icon = Icons.Filled.Schedule,
+                                title = "Last Seen Timestamp",
+                                value = prefs.lastSeenVisibility.label,
+                                onClick = { activePicker = VisibilityTarget.LAST_SEEN },
+                                testTag = "privacy_rule_last_seen",
+                            )
+                            HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
+                            PrivacyRuleRow(
+                                icon = Icons.Filled.AccountCircle,
+                                title = "Profile Photo Visibility",
+                                value = prefs.profilePhotoVisibility.label,
+                                onClick = { activePicker = VisibilityTarget.PROFILE_PHOTO },
+                                testTag = "privacy_rule_photo",
+                            )
+                            HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
+                            PrivacyRuleRow(
+                                icon = Icons.Filled.ForwardToInbox,
+                                title = "Forwarded Message Links",
+                                value = prefs.forwardedLinkPrivacy.label,
+                                onClick = { activePicker = VisibilityTarget.FORWARDED_LINKS },
+                                testTag = "privacy_rule_forwarded",
+                            )
+                        }
+                    }
+                }
+
+                // Voice Chat Transparency Section
+                item(key = "voice_section_header") {
+                    NexagramSectionHeader(
+                        title = stringResource(R.string.privacy_voice_section),
+                        badge = "Honest Mic Status",
+                    )
+                }
+
+                item(key = "voice_section_card") {
+                    NexagramCard {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            PrivacySwitchRow(
+                                icon = Icons.Filled.Mic,
+                                title = stringResource(R.string.privacy_non_blinking_mic_title),
+                                description = stringResource(R.string.privacy_non_blinking_mic_desc),
+                                checked = prefs.nonBlinkingMicIndicator,
+                                onCheckedChange = viewModel::setNonBlinkingMicIndicator,
+                                testTag = "privacy_non_blinking_mic_switch",
+                            )
+                            HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Filled.GppGood,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Custom Microphone Appearance",
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    MicAppearanceStyle.entries.forEach { style ->
+                                        val selected = prefs.micAppearanceStyle == style
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { viewModel.setMicAppearanceStyle(style) },
+                                            label = { Text(style.label) },
+                                            leadingIcon = if (selected) {
+                                                { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                            } else null,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    activePicker?.let { target ->
+        val currentRule = when (target) {
+            VisibilityTarget.ONLINE -> prefs.onlineVisibility
+            VisibilityTarget.LAST_SEEN -> prefs.lastSeenVisibility
+            VisibilityTarget.PROFILE_PHOTO -> prefs.profilePhotoVisibility
+            VisibilityTarget.FORWARDED_LINKS -> prefs.forwardedLinkPrivacy
+        }
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { activePicker = null },
+            sheetState = sheetState,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(target.title, style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    text = "${target.subtitle}. Saved in DataStore and queued to apply via official Telegram privacy API upon TDLib sign-in.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                VisibilityRule.entries.forEach { rule ->
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = if (rule == currentRule) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable {
+                                when (target) {
+                                    VisibilityTarget.ONLINE -> viewModel.setOnlineVisibility(rule)
+                                    VisibilityTarget.LAST_SEEN -> viewModel.setLastSeenVisibility(rule)
+                                    VisibilityTarget.PROFILE_PHOTO -> viewModel.setProfilePhotoVisibility(rule)
+                                    VisibilityTarget.FORWARDED_LINKS -> viewModel.setForwardedLinkPrivacy(rule)
+                                }
+                                activePicker = null
+                            }
+                            .testTag("visibility_option_${rule.name.lowercase()}"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = rule == currentRule,
+                                onClick = null,
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(rule.label, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = rule.summary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrivacySwitchRow(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconBadge(icon = icon, contentDescription = null)
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag),
+        )
+    }
+}
+
+@Composable
+private fun PrivacyRuleRow(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(16.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconBadge(icon = icon, contentDescription = null)
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = "Edit $title",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
