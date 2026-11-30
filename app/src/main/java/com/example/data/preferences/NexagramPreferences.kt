@@ -1,6 +1,7 @@
 package com.example.data.preferences
 
 import com.example.ui.theme.FontProfile
+import com.example.ui.theme.FontSizeScale
 import com.example.ui.theme.ThemeMode
 
 enum class VisibilityRule(val label: String, val summary: String) {
@@ -21,6 +22,31 @@ enum class ChatBubbleStyle(val label: String, val cornerDp: Int) {
     COMPACT("Compact", 10),
 }
 
+enum class ChatBackgroundPreset(val label: String, val description: String) {
+    ROYAL_CLEAN("Royal Clean", "Adaptive surface tone"),
+    ROYAL_LATTICE("Royal Lattice", "Nexagram geometric navy weave"),
+    SILVER_MIST("Silver Mist", "Soft brushed silver sheen"),
+    DEEP_OBSIDIAN("Deep Obsidian", "High-contrast dark canvas"),
+}
+
+enum class ChatListDensity(val label: String, val verticalPaddingDp: Int, val avatarSizeDp: Int) {
+    COMPACT("Compact", 8, 42),
+    STANDARD("Standard", 12, 48),
+    COMFORTABLE("Spacious", 16, 54),
+}
+
+enum class NavigationAppearance(val label: String) {
+    LABELED("Icons + Labels"),
+    COMPACT_ICONS("Minimal Icons"),
+}
+
+enum class NotificationSoundProfile(val label: String) {
+    ROYAL_CHIME("Royal Chime"),
+    SILVER_TAP("Silver Tap"),
+    CRYSTAL_PULSE("Crystal Pulse"),
+    SILENT("Silent"),
+}
+
 enum class MicAppearanceStyle(val label: String) {
     CLASSIC_SILVER("Silver Ring"),
     ROYAL_PULSE("Royal Crest"),
@@ -30,8 +56,14 @@ enum class MicAppearanceStyle(val label: String) {
 data class NexagramPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val fontProfile: FontProfile = FontProfile.ROYAL_OUTFIT,
+    val fontSizeScale: FontSizeScale = FontSizeScale.STANDARD,
     val useDynamicColor: Boolean = false,
     val chatBubbleStyle: ChatBubbleStyle = ChatBubbleStyle.MODERN,
+    val chatBackgroundPreset: ChatBackgroundPreset = ChatBackgroundPreset.ROYAL_CLEAN,
+    val chatListDensity: ChatListDensity = ChatListDensity.STANDARD,
+    val navigationAppearance: NavigationAppearance = NavigationAppearance.LABELED,
+    val notificationSoundProfile: NotificationSoundProfile = NotificationSoundProfile.ROYAL_CHIME,
+    val perAccountThemeOverrides: Map<Long, ThemeMode> = emptyMap(),
     // Privacy Suite
     val onlineVisibility: VisibilityRule = VisibilityRule.MY_CONTACTS,
     val lastSeenVisibility: VisibilityRule = VisibilityRule.MY_CONTACTS,
@@ -40,45 +72,50 @@ data class NexagramPreferences(
     val chatPreviewsEnabled: Boolean = true,
     val notificationPrivacyMode: NotificationPrivacyMode = NotificationPrivacyMode.SENDER_ONLY,
     val screenSecurityEnabled: Boolean = false,
+    val appLockEnabled: Boolean = false,
+    val backgroundSyncEnabled: Boolean = true,
     // Voice Chat Transparency (non-blinking strictly OFF by default per spec)
     val nonBlinkingMicIndicator: Boolean = false,
     val micAppearanceStyle: MicAppearanceStyle = MicAppearanceStyle.CLASSIC_SILVER,
     // Local Storage Rules
     val autoDownloadWifiOnly: Boolean = true,
+    val autoDownloadPhotos: Boolean = true,
+    val autoDownloadVideos: Boolean = false,
     val mediaRetentionDays: Int = 30,
     val maxCacheLimitMb: Int = 512,
 ) {
-    /**
-     * Computes a transparent 0-100 local privacy posture score based on active preferences.
-     */
+    fun effectiveThemeMode(activeSlotId: Long?): ThemeMode =
+        if (activeSlotId != null) perAccountThemeOverrides[activeSlotId] ?: themeMode else themeMode
+
     fun computePrivacyScore(): Int {
-        var score = 20 // Baseline: protected media rules always respected + local-only vault
+        var score = 15 // Baseline: protected media rules strictly enforced + Keystore encrypted TDLib DB
         score += when (onlineVisibility) {
-            VisibilityRule.NOBODY -> 15
-            VisibilityRule.MY_CONTACTS -> 10
+            VisibilityRule.NOBODY -> 14
+            VisibilityRule.MY_CONTACTS -> 9
             VisibilityRule.EVERYBODY -> 2
         }
         score += when (lastSeenVisibility) {
-            VisibilityRule.NOBODY -> 15
-            VisibilityRule.MY_CONTACTS -> 10
+            VisibilityRule.NOBODY -> 14
+            VisibilityRule.MY_CONTACTS -> 9
             VisibilityRule.EVERYBODY -> 2
         }
         score += when (profilePhotoVisibility) {
-            VisibilityRule.NOBODY -> 10
-            VisibilityRule.MY_CONTACTS -> 7
+            VisibilityRule.NOBODY -> 9
+            VisibilityRule.MY_CONTACTS -> 6
             VisibilityRule.EVERYBODY -> 2
         }
         score += when (forwardedLinkPrivacy) {
-            VisibilityRule.NOBODY -> 10
-            VisibilityRule.MY_CONTACTS -> 6
+            VisibilityRule.NOBODY -> 9
+            VisibilityRule.MY_CONTACTS -> 5
             VisibilityRule.EVERYBODY -> 1
         }
         score += when (notificationPrivacyMode) {
-            NotificationPrivacyMode.HIDDEN -> 15
-            NotificationPrivacyMode.SENDER_ONLY -> 10
+            NotificationPrivacyMode.HIDDEN -> 14
+            NotificationPrivacyMode.SENDER_ONLY -> 9
             NotificationPrivacyMode.FULL -> 3
         }
         if (screenSecurityEnabled) score += 10
+        if (appLockEnabled) score += 10
         if (chatPreviewsEnabled) score += 5
         return score.coerceIn(0, 100)
     }

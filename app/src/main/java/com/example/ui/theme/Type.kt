@@ -49,7 +49,18 @@ enum class FontProfile(val displayName: String, val subtitle: String) {
     MONO_TECH("Mono Technical", "Space Grotesk + JetBrains Mono utility"),
 }
 
-fun nexagramTypography(profile: FontProfile = FontProfile.ROYAL_OUTFIT): Typography {
+enum class FontSizeScale(val label: String, val factor: Float) {
+    COMPACT("Small", 0.90f),
+    STANDARD("Default", 1.00f),
+    LARGE("Large", 1.12f),
+    EXTRA_LARGE("XL", 1.22f),
+}
+
+fun nexagramTypography(
+    profile: FontProfile = FontProfile.ROYAL_OUTFIT,
+    sizeScale: FontSizeScale = FontSizeScale.STANDARD,
+): Typography {
+    val s = sizeScale.factor
     val displayFamily = when (profile) {
         FontProfile.ROYAL_OUTFIT -> OutfitFontFamily
         FontProfile.CLEAN_INTER -> InterFontFamily
@@ -67,92 +78,92 @@ fun nexagramTypography(profile: FontProfile = FontProfile.ROYAL_OUTFIT): Typogra
         displayLarge = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 40.sp,
-            lineHeight = 48.sp,
+            fontSize = (40f * s).sp,
+            lineHeight = (48f * s).sp,
             letterSpacing = (-0.5).sp,
         ),
         displaySmall = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 30.sp,
-            lineHeight = 36.sp,
+            fontSize = (30f * s).sp,
+            lineHeight = (36f * s).sp,
             letterSpacing = (-0.25).sp,
         ),
         headlineMedium = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 24.sp,
-            lineHeight = 32.sp,
+            fontSize = (24f * s).sp,
+            lineHeight = (32f * s).sp,
             letterSpacing = 0.sp,
         ),
         headlineSmall = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 20.sp,
-            lineHeight = 28.sp,
+            fontSize = (20f * s).sp,
+            lineHeight = (28f * s).sp,
             letterSpacing = 0.sp,
         ),
         titleLarge = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 18.sp,
-            lineHeight = 25.sp,
+            fontSize = (18f * s).sp,
+            lineHeight = (25f * s).sp,
             letterSpacing = 0.sp,
         ),
         titleMedium = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 15.sp,
-            lineHeight = 22.sp,
+            fontSize = (15f * s).sp,
+            lineHeight = (22f * s).sp,
             letterSpacing = 0.1.sp,
         ),
         titleSmall = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
+            fontSize = (13f * s).sp,
+            lineHeight = (18f * s).sp,
             letterSpacing = 0.15.sp,
         ),
         bodyLarge = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Normal,
-            fontSize = 15.sp,
-            lineHeight = 22.sp,
+            fontSize = (15f * s).sp,
+            lineHeight = (22f * s).sp,
             letterSpacing = 0.15.sp,
         ),
         bodyMedium = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Normal,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
+            fontSize = (14f * s).sp,
+            lineHeight = (20f * s).sp,
             letterSpacing = 0.15.sp,
         ),
         bodySmall = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Normal,
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
+            fontSize = (12f * s).sp,
+            lineHeight = (17f * s).sp,
             letterSpacing = 0.2.sp,
         ),
         labelLarge = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
+            fontSize = (13f * s).sp,
+            lineHeight = (18f * s).sp,
             letterSpacing = 0.2.sp,
         ),
         labelMedium = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
+            fontSize = (11f * s).sp,
+            lineHeight = (15f * s).sp,
             letterSpacing = 0.4.sp,
         ),
         labelSmall = TextStyle(
             fontFamily = JetBrainsMonoFontFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 10.sp,
-            lineHeight = 14.sp,
+            fontSize = (10f * s).sp,
+            lineHeight = (14f * s).sp,
             letterSpacing = 0.5.sp,
         ),
     )

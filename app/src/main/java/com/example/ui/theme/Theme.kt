@@ -21,6 +21,7 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     LIGHT("White Light"),
     DARK("Deep Navy"),
+    AMOLED("AMOLED Black"),
 }
 
 @Immutable
@@ -63,6 +64,20 @@ private val DarkExtendedColors = NexagramExtendedColors(
     outgoingBubble = Color(0xFF1D4ED8),
     onOutgoingBubble = SoftIceWhite,
     incomingBubble = DeepNavySurfaceHigh,
+    onIncomingBubble = SoftIceWhite,
+)
+
+private val AmoledExtendedColors = NexagramExtendedColors(
+    verified = EmeraldVerifiedDark,
+    pending = AmberPendingDark,
+    evidence = CrimsonEvidenceDark,
+    silverHairline = Color(0xFF1C273D),
+    royalGradientStart = Color(0xFF071535),
+    royalGradientEnd = Color(0xFF163D9E),
+    metallicSheen = Color(0xFF22304D),
+    outgoingBubble = Color(0xFF1A47BF),
+    onOutgoingBubble = CrispWhite,
+    incomingBubble = Color(0xFF121722),
     onIncomingBubble = SoftIceWhite,
 )
 
@@ -132,6 +147,38 @@ private val NexagramDarkColorScheme = darkColorScheme(
     onErrorContainer = Color(0xFFFECACA),
 )
 
+private val NexagramAmoledColorScheme = darkColorScheme(
+    primary = RoyalBlueLight,
+    onPrimary = Color(0xFF04143B),
+    primaryContainer = Color(0xFF10285C),
+    onPrimaryContainer = Color(0xFFD8E4FF),
+    secondary = SilverMetallicBright,
+    onSecondary = Color(0xFF0F1826),
+    secondaryContainer = Color(0xFF141C2B),
+    onSecondaryContainer = Color(0xFFD2DFEE),
+    tertiary = IceCyanAccentDark,
+    onTertiary = Color(0xFF021E2E),
+    tertiaryContainer = Color(0xFF08283D),
+    onTertiaryContainer = Color(0xFFC5EBFF),
+    background = Color(0xFF000000),
+    onBackground = SoftIceWhite,
+    surface = Color(0xFF05070C),
+    onSurface = SoftIceWhite,
+    surfaceVariant = Color(0xFF0D121C),
+    onSurfaceVariant = MutedSilverTextDark,
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF0A0D14),
+    surfaceContainer = Color(0xFF101521),
+    surfaceContainerHigh = Color(0xFF171E2E),
+    surfaceContainerHighest = Color(0xFF1E283D),
+    outline = Color(0xFF475C80),
+    outlineVariant = Color(0xFF1C273D),
+    error = CrimsonEvidenceDark,
+    onError = Color(0xFF450A0A),
+    errorContainer = Color(0xFF4D1016),
+    onErrorContainer = Color(0xFFFECACA),
+)
+
 private val NexagramShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
@@ -144,16 +191,18 @@ private val NexagramShapes = Shapes(
 fun NexagramTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     fontProfile: FontProfile = FontProfile.ROYAL_OUTFIT,
+    fontSizeScale: FontSizeScale = FontSizeScale.STANDARD,
     useDynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
+        ThemeMode.DARK, ThemeMode.AMOLED -> true
     }
 
     val colorScheme = when {
+        themeMode == ThemeMode.AMOLED -> NexagramAmoledColorScheme
         useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -162,8 +211,12 @@ fun NexagramTheme(
         else -> NexagramLightColorScheme
     }
 
-    val extendedColors = if (darkTheme) DarkExtendedColors else LightExtendedColors
-    val typography = nexagramTypography(fontProfile)
+    val extendedColors = when {
+        themeMode == ThemeMode.AMOLED -> AmoledExtendedColors
+        darkTheme -> DarkExtendedColors
+        else -> LightExtendedColors
+    }
+    val typography = nexagramTypography(fontProfile, fontSizeScale)
 
     CompositionLocalProvider(LocalNexagramColors provides extendedColors) {
         MaterialTheme(

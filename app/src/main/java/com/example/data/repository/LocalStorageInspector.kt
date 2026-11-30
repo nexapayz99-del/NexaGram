@@ -9,9 +9,10 @@ import kotlinx.coroutines.withContext
 data class LocalStorageSnapshot(
     val databaseBytes: Long = 0L,
     val preferencesBytes: Long = 0L,
+    val tdLibFilesBytes: Long = 0L,
     val cacheBytes: Long = 0L,
 ) {
-    val totalBytes: Long get() = databaseBytes + preferencesBytes + cacheBytes
+    val totalBytes: Long get() = databaseBytes + preferencesBytes + tdLibFilesBytes + cacheBytes
 }
 
 class LocalStorageInspector(private val context: Context) {
@@ -25,11 +26,15 @@ class LocalStorageInspector(private val context: Context) {
         val datastoreDir = File(context.filesDir, "datastore")
         val prefBytes = directorySize(datastoreDir)
 
+        val tdlibDir = File(context.filesDir, "tdlib")
+        val tdlibBytes = directorySize(tdlibDir)
+
         val cacheBytes = directorySize(context.cacheDir)
 
         LocalStorageSnapshot(
             databaseBytes = dbBytes,
             preferencesBytes = prefBytes,
+            tdLibFilesBytes = tdlibBytes,
             cacheBytes = cacheBytes,
         )
     }

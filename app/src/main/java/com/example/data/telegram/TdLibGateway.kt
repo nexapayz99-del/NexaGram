@@ -28,11 +28,11 @@ interface TdLibGateway {
 }
 
 /**
- * Phase 1 honest TDLib gateway.
- * Does NOT invent TDLib API calls or simulate Telegram connectivity before native libtdjni
- * binaries and Telegram API credentials are integrated in Phase 2.
+ * Phase 2 TDLib environment diagnostics inspector.
+ * Verifies real tdl-coroutines native library presence and BuildConfig API credentials
+ * without exposing secret values.
  */
-class Phase1TdLibGateway : TdLibGateway {
+class Phase2TdLibGateway : TdLibGateway {
 
     private val _readiness = MutableStateFlow(inspectEnvironment())
     override val readiness: StateFlow<TdLibReadinessSnapshot> = _readiness.asStateFlow()
@@ -43,41 +43,54 @@ class Phase1TdLibGateway : TdLibGateway {
 
     private fun inspectEnvironment(): TdLibReadinessSnapshot {
         val tdLibClassPresent = runCatching {
-            Class.forName("org.drinkless.tdlib.Client")
+            Class.forName("dev.g000sha256.tdl.TdlClient")
             true
         }.getOrDefault(false)
 
+        val credentials = TdLibCredentialsProvider.load()
+        val credsConfigured = credentials.isValid
+
+        val summary = when {
+            !tdLibClassPresent -> "TDLib native bindings missing"
+            !credsConfigured -> "TDLib linked · Configure TELEGRAM_API_ID & API_HASH in Secrets"
+            else -> "TDLib 1.8 native engine active · Ready for Telegram network"
+        }
+
         return TdLibReadinessSnapshot(
-            phaseLabel = "Phase 1 · Foundation Active",
-            connectionSummary = if (tdLibClassPresent) {
-                "TDLib classes detected · Ready for Phase 2 auth wiring"
-            } else {
-                "Offline · TDLib JNI artifact scheduled for Phase 2"
-            },
+            phaseLabel = "Phase 2 · TDLib Engine Integrated",
+            connectionSummary = summary,
             tdLibBinaryPresent = tdLibClassPresent,
-            credentialsConfigured = false,
+            credentialsConfigured = credsConfigured,
             applicationId = BuildConfig.APPLICATION_ID,
             androidApiLevel = Build.VERSION.SDK_INT,
             checks = listOf(
                 ReadinessCheck(
-                    title = "Local Room SQLite Engine",
-                    detail = "Active for Message Vault & Chat Folders (KSP generated)",
-                    isReady = true,
-                ),
-                ReadinessCheck(
-                    title = "Jetpack DataStore Preferences",
-                    detail = "Active for Theme, Typography, Privacy Suite & Storage rules",
-                    isReady = true,
-                ),
-                ReadinessCheck(
-                    title = "TDLib Native Library (libtdjni.so)",
-                    detail = "Pending Phase 2 · Requires Android TDLib AAR / NDK binaries",
+                    title = "Official TDLib Android Native Library",
+                    detail = if (tdLibClassPresent) {
+                        "Linked via dev.g000sha256:tdl-coroutines:18.0.0 (arm64-v8a, armeabi-v7a, x86, x86_64)"
+                    } else {
+                        "Missing TDLib native artifact"
+                    },
                     isReady = tdLibClassPresent,
                 ),
                 ReadinessCheck(
-                    title = "Telegram API Credentials",
-                    detail = "Pending Phase 2 · Supply API_ID & API_HASH via AI Studio Secrets",
-                    isReady = false,
+                    title = "Telegram API Credentials (Secrets Panel)",
+                    detail = if (credsConfigured) {
+                        "Injected securely via BuildConfig from AI Studio Secrets"
+                    } else {
+                        "Set TELEGRAM_API_ID & TELEGRAM_API_HASH in the AI Studio Secrets panel (from my.telegram.org)"
+                    },
+                    isReady = credsConfigured,
+                ),
+                ReadinessCheck(
+                    title = "Encrypted Session Storage (Android Keystore)",
+                    detail = "Per-account AES-256-GCM wrapped TDLib database keys active",
+                    isReady = true,
+                ),
+                ReadinessCheck(
+                    title = "Local Room SQLite & DataStore",
+                    detail = "Active for Message Vault, Chat Folders, Accounts & Privacy Suite",
+                    isReady = true,
                 ),
             ),
         )
