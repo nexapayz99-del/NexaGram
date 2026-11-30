@@ -23,11 +23,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.GppMaybe
 import androidx.compose.material.icons.filled.Lock
@@ -68,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -102,9 +106,31 @@ fun MessageVaultScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
 
     var showArchiveSheet by remember { mutableStateOf(false) }
     var inspectedEntry by remember { mutableStateOf<VaultMessageEntity?>(null) }
+    var pendingExportText by remember { mutableStateOf<String?>(null) }
+
+    val exportFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        val content = pendingExportText
+        pendingExportText = null
+        if (uri != null && content != null) {
+            val ok = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                    stream.write(content.toByteArray(Charsets.UTF_8))
+                }
+                true
+            }.getOrDefault(false)
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(
+                    if (ok) "Evidence report exported to file" else "Unable to write export file"
+                )
+            }
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -370,6 +396,10 @@ fun MessageVaultScreen(
                 coroutineScope.launch {
                     snackbarHostState.showSnackbar("Evidence report copied to clipboard")
                 }
+            },
+            onExportReport = { reportText ->
+                pendingExportText = reportText
+                exportFileLauncher.launch("nexagram_evidence_${entry.id}.txt")
             },
             onUpdate = { updatedCategory, updatedNotes ->
                 viewModel.updateEntry(entry, updatedCategory, updatedNotes)
@@ -662,6 +692,7 @@ private fun VaultDetailSheet(
     entry: VaultMessageEntity,
     onDismiss: () -> Unit,
     onCopyReport: (String) -> Unit,
+    onExportReport: (String) -> Unit,
     onUpdate: (VaultCategory, String) -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -793,9 +824,7 @@ private fun VaultDetailSheet(
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 20.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 OutlinedButton(
                     onClick = { onCopyReport(formattedReport) },
@@ -809,16 +838,32 @@ private fun VaultDetailSheet(
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Copy Report")
+                    Text("Copy")
                 }
-                Button(
-                    onClick = { onUpdate(editedCategory, editedNotes) },
+                OutlinedButton(
+                    onClick = { onExportReport(formattedReport) },
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("vault_update_entry_button"),
+                        .testTag("vault_export_report_button"),
                 ) {
-                    Text("Save Changes")
+                    Icon(
+                        imageVector = Icons.Filled.Download,
+                        contentDescription = "Export report to file",
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Export .txt")
                 }
+            }
+
+            Button(
+                onClick = { onUpdate(editedCategory, editedNotes) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 20.dp)
+                    .testTag("vault_update_entry_button"),
+            ) {
+                Text("Save Changes")
             }
         }
     }

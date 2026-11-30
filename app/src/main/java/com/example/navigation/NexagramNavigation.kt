@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Lock
@@ -31,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -38,16 +38,26 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.example.AppContainer
 import com.example.R
+import com.example.data.preferences.NavigationAppearance
+import com.example.ui.screens.auth.TelegramAuthScreen
+import com.example.ui.screens.auth.TelegramAuthViewModel
+import com.example.ui.screens.chats.ChatDetailScreen
+import com.example.ui.screens.chats.ChatDetailViewModel
 import com.example.ui.screens.chats.ChatsScreen
 import com.example.ui.screens.chats.ChatsViewModel
+import com.example.ui.screens.media.MediaManagerScreen
+import com.example.ui.screens.media.MediaManagerViewModel
 import com.example.ui.screens.privacy.PrivacyDashboardScreen
 import com.example.ui.screens.privacy.PrivacyViewModel
+import com.example.ui.screens.settings.AppearanceSettingsScreen
 import com.example.ui.screens.settings.SettingsScreen
 import com.example.ui.screens.settings.SettingsViewModel
 import com.example.ui.screens.splash.SplashScreen
@@ -57,9 +67,15 @@ import com.example.ui.screens.vault.VaultViewModel
 object NexagramRoute {
     const val SPLASH = "splash"
     const val CHATS = "chats"
+    const val AUTH = "auth"
+    const val CHAT_DETAIL = "chat_detail/{chatId}"
     const val VAULT = "vault"
     const val PRIVACY = "privacy"
     const val SETTINGS = "settings"
+    const val APPEARANCE = "appearance"
+    const val MEDIA_MANAGER = "media_manager"
+
+    fun chatDetail(chatId: Long): String = "chat_detail/$chatId"
 }
 
 enum class TopLevelDestination(
@@ -102,11 +118,19 @@ enum class TopLevelDestination(
 @Composable
 fun NexagramApp(
     appContainer: AppContainer,
+    navigationAppearance: NavigationAppearance = NavigationAppearance.LABELED,
     navController: NavHostController = rememberNavController(),
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val isSplash = currentDestination?.route == null || currentDestination.route == NexagramRoute.SPLASH
+    val topLevelRoutes = setOf(
+        NexagramRoute.CHATS,
+        NexagramRoute.VAULT,
+        NexagramRoute.PRIVACY,
+        NexagramRoute.SETTINGS,
+    )
+    val showTopLevelChrome = currentDestination?.route in topLevelRoutes
+    val showLabels = navigationAppearance == NavigationAppearance.LABELED
 
     fun navigateTopLevel(route: String) {
         navController.navigate(route) {
@@ -121,7 +145,7 @@ fun NexagramApp(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
 
-        if (isSplash) {
+        if (!showTopLevelChrome) {
             NexagramNavHost(
                 appContainer = appContainer,
                 navController = navController,
@@ -145,7 +169,10 @@ fun NexagramApp(
                                     contentDescription = stringResource(dest.labelRes),
                                 )
                             },
-                            label = { Text(stringResource(dest.labelRes)) },
+                            label = if (showLabels) {
+                                { Text(stringResource(dest.labelRes)) }
+                            } else null,
+                            alwaysShowLabel = showLabels,
                             colors = NavigationRailItemDefaults.colors(
                                 indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -189,7 +216,10 @@ fun NexagramApp(
                                         contentDescription = stringResource(dest.labelRes),
                                     )
                                 },
-                                label = { Text(stringResource(dest.labelRes)) },
+                                label = if (showLabels) {
+                                    { Text(stringResource(dest.labelRes)) }
+                                } else null,
+                                alwaysShowLabel = showLabels,
                                 colors = NavigationBarItemDefaults.colors(
                                     indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                     selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -242,13 +272,52 @@ private fun NexagramNavHost(
                 factory = ChatsViewModel.factory(
                     chatFolderRepository = appContainer.chatFolderRepository,
                     vaultRepository = appContainer.vaultRepository,
+                    preferencesRepository = appContainer.preferencesRepository,
                     tdLibGateway = appContainer.tdLibGateway,
+                    tdLibEngine = appContainer.tdLibEngine,
                 )
             )
             ChatsScreen(
                 viewModel = chatsViewModel,
+                onNavigateToAuth = { navController.navigate(NexagramRoute.AUTH) },
+                onOpenChat = { chatId -> navController.navigate(NexagramRoute.chatDetail(chatId)) },
                 onNavigateToVault = { onNavigateTopLevel(NexagramRoute.VAULT) },
                 onNavigateToPrivacy = { onNavigateTopLevel(NexagramRoute.PRIVACY) },
+            )
+        }
+
+        composable(NexagramRoute.AUTH) {
+            val authViewModel: TelegramAuthViewModel = viewModel(
+                factory = TelegramAuthViewModel.factory(appContainer.tdLibEngine)
+            )
+            TelegramAuthScreen(
+                viewModel = authViewModel,
+                onAuthenticated = {
+                    navController.navigate(NexagramRoute.CHATS) {
+                        popUpTo(NexagramRoute.AUTH) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                },
+                onNavigateBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = NexagramRoute.CHAT_DETAIL,
+            arguments = listOf(navArgument("chatId") { type = NavType.LongType }),
+        ) { backStackEntry ->
+            val chatId = backStackEntry.arguments?.getLong("chatId") ?: 0L
+            val detailViewModel: ChatDetailViewModel = viewModel(
+                factory = ChatDetailViewModel.factory(
+                    chatId = chatId,
+                    tdLibEngine = appContainer.tdLibEngine,
+                    vaultRepository = appContainer.vaultRepository,
+                    preferencesRepository = appContainer.preferencesRepository,
+                )
+            )
+            ChatDetailScreen(
+                viewModel = detailViewModel,
+                onNavigateBack = { navController.popBackStack() },
             )
         }
 
@@ -261,7 +330,10 @@ private fun NexagramNavHost(
 
         composable(NexagramRoute.PRIVACY) {
             val privacyViewModel: PrivacyViewModel = viewModel(
-                factory = PrivacyViewModel.factory(appContainer.preferencesRepository)
+                factory = PrivacyViewModel.factory(
+                    preferencesRepository = appContainer.preferencesRepository,
+                    tdLibEngine = appContainer.tdLibEngine,
+                )
             )
             PrivacyDashboardScreen(viewModel = privacyViewModel)
         }
@@ -272,9 +344,47 @@ private fun NexagramNavHost(
                     preferencesRepository = appContainer.preferencesRepository,
                     storageInspector = appContainer.localStorageInspector,
                     tdLibGateway = appContainer.tdLibGateway,
+                    tdLibEngine = appContainer.tdLibEngine,
+                    vaultRepository = appContainer.vaultRepository,
                 )
             )
-            SettingsScreen(viewModel = settingsViewModel)
+            SettingsScreen(
+                viewModel = settingsViewModel,
+                onNavigateToAuth = { navController.navigate(NexagramRoute.AUTH) },
+                onNavigateToAppearance = { navController.navigate(NexagramRoute.APPEARANCE) },
+                onNavigateToMediaManager = { navController.navigate(NexagramRoute.MEDIA_MANAGER) },
+            )
+        }
+
+        composable(NexagramRoute.APPEARANCE) {
+            val settingsViewModel: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.factory(
+                    preferencesRepository = appContainer.preferencesRepository,
+                    storageInspector = appContainer.localStorageInspector,
+                    tdLibGateway = appContainer.tdLibGateway,
+                    tdLibEngine = appContainer.tdLibEngine,
+                    vaultRepository = appContainer.vaultRepository,
+                )
+            )
+            AppearanceSettingsScreen(
+                viewModel = settingsViewModel,
+                onNavigateBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(NexagramRoute.MEDIA_MANAGER) {
+            val appContext = LocalContext.current.applicationContext
+            val mediaViewModel: MediaManagerViewModel = viewModel(
+                factory = MediaManagerViewModel.factory(
+                    appContext = appContext,
+                    tdLibEngine = appContainer.tdLibEngine,
+                    storageInspector = appContainer.localStorageInspector,
+                )
+            )
+            MediaManagerScreen(
+                viewModel = mediaViewModel,
+                onNavigateBack = { navController.popBackStack() },
+            )
         }
     }
 }

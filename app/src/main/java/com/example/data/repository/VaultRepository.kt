@@ -77,6 +77,10 @@ class VaultRepository(private val dao: VaultMessageDao) {
         dao.deleteById(id)
     }
 
+    suspend fun clearAll() {
+        dao.deleteAll()
+    }
+
     private fun computeSha256Hex(input: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
         return digest.joinToString(separator = "") { byte -> "%02x".format(byte) }

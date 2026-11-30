@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.ForwardToInbox
 import androidx.compose.material.icons.filled.GppGood
 import androidx.compose.material.icons.filled.Mic
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PhonelinkLock
 import androidx.compose.material.icons.filled.RemoveRedEye
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,6 +44,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -48,6 +54,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,38 +96,51 @@ fun PrivacyDashboardScreen(
     viewModel: PrivacyViewModel,
     modifier: Modifier = Modifier,
 ) {
-    val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val prefs = uiState.preferences
     val ext = LocalNexagramColors.current
     val privacyScore = remember(prefs) { prefs.computePrivacyScore() }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var activePicker by remember { mutableStateOf<VisibilityTarget?>(null) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-    ) {
-        TopAppBar(
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surface,
-            ),
-            title = {
-                Column {
-                    Text(
-                        text = stringResource(R.string.privacy_title),
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    )
-                    Text(
-                        text = "On-Device Protection & Official Telegram Controls",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-        )
+    LaunchedEffect(uiState.lastSyncFeedback) {
+        uiState.lastSyncFeedback?.let { feedback ->
+            snackbarHostState.showSnackbar(feedback)
+            viewModel.consumeSyncFeedback()
+        }
+    }
 
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+                title = {
+                    Column {
+                        Text(
+                            text = stringResource(R.string.privacy_title),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Text(
+                            text = "On-Device Protection & Official Telegram Controls",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
         Box(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
             contentAlignment = Alignment.TopCenter,
         ) {
             LazyColumn(
@@ -130,7 +150,7 @@ fun PrivacyDashboardScreen(
                     .fillMaxSize()
                     .widthIn(max = 680.dp),
             ) {
-                // Privacy Posture Hero Card with generated geometric royal backdrop
+                // Privacy Posture Hero Card
                 item(key = "privacy_hero") {
                     Surface(
                         shape = MaterialTheme.shapes.large,
@@ -152,10 +172,7 @@ fun PrivacyDashboardScreen(
                                     .matchParentSize()
                                     .background(
                                         Brush.linearGradient(
-                                            colors = listOf(
-                                                Color(0xDD071838),
-                                                Color(0xCC123285),
-                                            )
+                                            colors = listOf(Color(0xDD071838), Color(0xCC123285))
                                         )
                                     ),
                             )
@@ -213,10 +230,14 @@ fun PrivacyDashboardScreen(
                                 )
 
                                 Text(
-                                    text = if (prefs.screenSecurityEnabled) {
-                                        "Screen Security (FLAG_SECURE) is active on this device."
-                                    } else {
-                                        "Tip: Enable Screen Security below to block screenshots and recents previews."
+                                    text = buildString {
+                                        if (prefs.appLockEnabled) append("App Lock active · ")
+                                        if (prefs.screenSecurityEnabled) {
+                                            append("FLAG_SECURE active · ")
+                                        } else {
+                                            append("Enable Screen Security or App Lock below for maximum protection. ")
+                                        }
+                                        append("TDLib database encrypted via Android Keystore.")
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFC8D7F2),
@@ -230,13 +251,22 @@ fun PrivacyDashboardScreen(
                 item(key = "active_controls_header") {
                     NexagramSectionHeader(
                         title = stringResource(R.string.privacy_active_section),
-                        badge = "Live Now",
+                        badge = "On-Device",
                     )
                 }
 
                 item(key = "active_controls_card") {
                     NexagramCard {
                         Column(modifier = Modifier.fillMaxWidth()) {
+                            PrivacySwitchRow(
+                                icon = Icons.Filled.Fingerprint,
+                                title = "Local App Lock (PIN / Biometric)",
+                                description = "Require Android device credential unlock whenever Nexagram opens.",
+                                checked = prefs.appLockEnabled,
+                                onCheckedChange = viewModel::setAppLockEnabled,
+                                testTag = "privacy_app_lock_switch",
+                            )
+                            HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
                             PrivacySwitchRow(
                                 icon = Icons.Filled.PhonelinkLock,
                                 title = stringResource(R.string.privacy_screen_security_title),
@@ -245,10 +275,7 @@ fun PrivacyDashboardScreen(
                                 onCheckedChange = viewModel::setScreenSecurityEnabled,
                                 testTag = "privacy_screen_security_switch",
                             )
-                            HorizontalDivider(
-                                color = ext.silverHairline,
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
+                            HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
                             PrivacySwitchRow(
                                 icon = Icons.Filled.RemoveRedEye,
                                 title = stringResource(R.string.privacy_chat_preview_title),
@@ -257,10 +284,16 @@ fun PrivacyDashboardScreen(
                                 onCheckedChange = viewModel::setChatPreviewsEnabled,
                                 testTag = "privacy_chat_preview_switch",
                             )
-                            HorizontalDivider(
-                                color = ext.silverHairline,
-                                modifier = Modifier.padding(horizontal = 16.dp),
+                            HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
+                            PrivacySwitchRow(
+                                icon = Icons.Filled.Sync,
+                                title = "Background Session Sync",
+                                description = "Keep TDLib session refreshed while app is active; disable to conserve battery & data.",
+                                checked = prefs.backgroundSyncEnabled,
+                                onCheckedChange = viewModel::setBackgroundSyncEnabled,
+                                testTag = "privacy_background_sync_switch",
                             )
+                            HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
 
                             // Notification Privacy Selector
                             Column(
@@ -270,10 +303,7 @@ fun PrivacyDashboardScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconBadge(
-                                        icon = Icons.Filled.NotificationsOff,
-                                        contentDescription = null,
-                                    )
+                                    IconBadge(icon = Icons.Filled.NotificationsOff, contentDescription = null)
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column {
                                         Text("Notification Privacy", style = MaterialTheme.typography.titleMedium)
@@ -309,10 +339,7 @@ fun PrivacyDashboardScreen(
                                 }
                             }
 
-                            HorizontalDivider(
-                                color = ext.silverHairline,
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
+                            HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
 
                             // Non-bypassable Protected Media Compliance Indicator
                             Row(
@@ -346,11 +373,11 @@ fun PrivacyDashboardScreen(
                     }
                 }
 
-                // Official Telegram Account Privacy Rules (Staged for TDLib Sync)
+                // Official Telegram Account Privacy Rules (Live TDLib Sync)
                 item(key = "telegram_rules_header") {
                     NexagramSectionHeader(
                         title = stringResource(R.string.privacy_telegram_section),
-                        badge = "Saved Locally",
+                        badge = if (uiState.isTelegramConnected) "TDLib Live Sync" else "Saved Locally",
                     )
                 }
 
@@ -472,7 +499,11 @@ fun PrivacyDashboardScreen(
             ) {
                 Text(target.title, style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    text = "${target.subtitle}. Saved in DataStore and queued to apply via official Telegram privacy API upon TDLib sign-in.",
+                    text = if (uiState.isTelegramConnected) {
+                        "${target.subtitle}. Selecting an option immediately syncs via official TDLib setUserPrivacySettingRules."
+                    } else {
+                        "${target.subtitle}. Saved in local DataStore and applied via official Telegram privacy API when signed in."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -505,10 +536,7 @@ fun PrivacyDashboardScreen(
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(
-                                selected = rule == currentRule,
-                                onClick = null,
-                            )
+                            RadioButton(selected = rule == currentRule, onClick = null)
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(rule.label, style = MaterialTheme.typography.titleMedium)

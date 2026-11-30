@@ -40,4 +40,7 @@ interface VaultMessageDao {
 
     @Query("DELETE FROM vault_messages WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM vault_messages")
+    suspend fun deleteAll()
 }
