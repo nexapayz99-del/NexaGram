@@ -47,7 +47,7 @@ import androidx.navigation.navArgument
 import com.example.AppContainer
 import com.example.R
 import com.example.data.preferences.NavigationAppearance
-import com.example.ui.screens.auth.TelegramAuthScreen
+import com.example.ui.screens.auth.LoginScreen
 import com.example.ui.screens.auth.TelegramAuthViewModel
 import com.example.ui.screens.chats.ChatDetailScreen
 import com.example.ui.screens.chats.ChatDetailViewModel
@@ -290,7 +290,7 @@ private fun NexagramNavHost(
             val authViewModel: TelegramAuthViewModel = viewModel(
                 factory = TelegramAuthViewModel.factory(appContainer.tdLibEngine)
             )
-            TelegramAuthScreen(
+            LoginScreen(
                 viewModel = authViewModel,
                 onAuthenticated = {
                     navController.navigate(NexagramRoute.CHATS) {
