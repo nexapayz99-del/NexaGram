@@ -60,6 +60,7 @@ import com.example.ui.screens.auth.OtpEntryScreen
 import com.example.ui.screens.auth.TelegramAuthViewModel
 import com.example.ui.screens.chats.ChatDetailScreen
 import com.example.ui.screens.chats.ChatDetailViewModel
+import com.example.ui.screens.chats.ChatListScreen
 import com.example.ui.screens.chats.ChatsScreen
 import com.example.ui.screens.chats.ChatsViewModel
 import com.example.ui.screens.media.MediaManagerScreen
@@ -77,6 +78,7 @@ import kotlinx.coroutines.launch
 object NexagramRoute {
     const val SPLASH = "splash"
     const val CHATS = "chats"
+    const val CHAT_LIST = "chat_list"
     const val AUTH = "auth"
     const val OTP_ENTRY = "auth/otp"
     const val AUTH_PASSWORD = "auth/password"
@@ -368,6 +370,14 @@ private fun NexagramNavHost(
                 onOpenChat = { chatId -> navController.navigate(NexagramRoute.chatDetail(chatId)) },
                 onNavigateToVault = { onNavigateTopLevel(NexagramRoute.VAULT) },
                 onNavigateToPrivacy = { onNavigateTopLevel(NexagramRoute.PRIVACY) },
+            )
+        }
+
+        composable(NexagramRoute.CHAT_LIST) {
+            ChatListScreen(
+                telegramClient = appContainer.telegramClient,
+                onChatClick = { chatId -> navController.navigate(NexagramRoute.chatDetail(chatId)) },
+                onNavigateToLogin = { navController.navigate(NexagramRoute.AUTH) },
             )
         }
 

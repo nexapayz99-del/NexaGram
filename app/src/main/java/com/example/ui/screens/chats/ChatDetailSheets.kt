@@ -24,13 +24,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +52,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -182,8 +186,10 @@ fun MessageActionsSheet(
     chatHasProtectedContent: Boolean,
     onReact: (String) -> Unit,
     onReply: () -> Unit,
+    onSelectMultiple: () -> Unit,
     onEdit: () -> Unit,
     onCopy: () -> Unit,
+    onShare: () -> Unit,
     onForward: () -> Unit,
     onTogglePin: () -> Unit,
     onArchiveToVault: () -> Unit,
@@ -202,7 +208,7 @@ fun MessageActionsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             // Quick emoji reaction bar
             LazyRow(
@@ -239,6 +245,15 @@ fun MessageActionsSheet(
                 },
                 testTag = "msg_action_reply",
             )
+            SheetActionItem(
+                icon = Icons.Filled.CheckCircle,
+                label = "Select Multiple Messages",
+                onClick = {
+                    onSelectMultiple()
+                    onDismiss()
+                },
+                testTag = "msg_action_select_multiple",
+            )
             if (message.isOutgoing && message.text.isNotBlank()) {
                 SheetActionItem(
                     icon = Icons.Filled.Edit,
@@ -259,6 +274,15 @@ fun MessageActionsSheet(
                         onDismiss()
                     },
                     testTag = "msg_action_copy",
+                )
+                SheetActionItem(
+                    icon = Icons.Filled.Share,
+                    label = "Share Message",
+                    onClick = {
+                        onShare()
+                        onDismiss()
+                    },
+                    testTag = "msg_action_share",
                 )
             }
             if (canSaveOrForward) {
@@ -324,6 +348,7 @@ fun MessageActionsSheet(
 @Composable
 fun ForwardTargetSheet(
     chats: List<TelegramChatItem>,
+    title: String = "Forward Message To",
     onSelectChat: (TelegramChatItem) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -338,7 +363,7 @@ fun ForwardTargetSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Forward Message To", style = MaterialTheme.typography.headlineSmall)
+            Text(title, style = MaterialTheme.typography.headlineSmall)
             if (chats.isEmpty()) {
                 Text(
                     text = "No other synced chats are available yet.",
@@ -406,9 +431,11 @@ fun AttachmentPickerSheet(
     onPickPhoto: () -> Unit,
     onPickVideo: () -> Unit,
     onPickDocument: () -> Unit,
+    onRecordVoiceNote: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val ext = LocalNexagramColors.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -417,42 +444,126 @@ fun AttachmentPickerSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Send Media or Document", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                text = "Uses Android Photo Picker and Storage Access Framework with zero broad storage permissions.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            SheetActionItem(
-                icon = Icons.Filled.Image,
-                label = "Photo (Android Photo Picker)",
-                onClick = {
-                    onDismiss()
-                    onPickPhoto()
-                },
-                testTag = "attach_photo_option",
-            )
-            SheetActionItem(
-                icon = Icons.Filled.Videocam,
-                label = "Video (Android Photo Picker)",
-                onClick = {
-                    onDismiss()
-                    onPickVideo()
-                },
-                testTag = "attach_video_option",
-            )
-            SheetActionItem(
-                icon = Icons.Filled.AttachFile,
-                label = "Document / File (SAF)",
-                onClick = {
-                    onDismiss()
-                    onPickDocument()
-                },
-                testTag = "attach_document_option",
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Attach & Send", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    text = "Uses Android Photo Picker and Storage Access Framework with zero broad storage permissions.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AttachmentTile(
+                    icon = Icons.Filled.Image,
+                    title = "Photo",
+                    subtitle = "Photo Picker",
+                    accent = MaterialTheme.colorScheme.primary,
+                    borderColor = ext.silverHairline,
+                    onClick = {
+                        onDismiss()
+                        onPickPhoto()
+                    },
+                    testTag = "attach_photo_option",
+                    modifier = Modifier.weight(1f),
+                )
+                AttachmentTile(
+                    icon = Icons.Filled.Videocam,
+                    title = "Video",
+                    subtitle = "Photo Picker",
+                    accent = MaterialTheme.colorScheme.tertiary,
+                    borderColor = ext.silverHairline,
+                    onClick = {
+                        onDismiss()
+                        onPickVideo()
+                    },
+                    testTag = "attach_video_option",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AttachmentTile(
+                    icon = Icons.Filled.AttachFile,
+                    title = "Document",
+                    subtitle = "Any File (SAF)",
+                    accent = ext.verified,
+                    borderColor = ext.silverHairline,
+                    onClick = {
+                        onDismiss()
+                        onPickDocument()
+                    },
+                    testTag = "attach_document_option",
+                    modifier = Modifier.weight(1f),
+                )
+                AttachmentTile(
+                    icon = Icons.Filled.Mic,
+                    title = "Voice Note",
+                    subtitle = "Record Audio",
+                    accent = MaterialTheme.colorScheme.secondary,
+                    borderColor = ext.silverHairline,
+                    onClick = {
+                        onDismiss()
+                        onRecordVoiceNote()
+                    },
+                    testTag = "attach_voice_option",
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Spacer(modifier = Modifier.height(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun AttachmentTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    borderColor: Color,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            IconBadge(
+                icon = icon,
+                contentDescription = title,
+                tint = accent,
+                containerColor = accent.copy(alpha = 0.16f),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

@@ -18,14 +18,18 @@ import com.example.data.telegram.TelegramActionResult
 import com.example.data.telegram.TelegramAuthState
 import com.example.data.telegram.TelegramChatItem
 import com.example.data.telegram.TelegramChatKind
+import com.example.data.telegram.TelegramClientResult
 import com.example.data.telegram.TelegramConnectionStatus
 import com.example.data.telegram.TelegramMessageItem
 import com.example.data.telegram.TelegramUserSummary
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class ChatsUiState(
@@ -40,6 +44,7 @@ data class ChatsUiState(
     val currentUser: TelegramUserSummary? = null,
     val accounts: List<TelegramAccountEntity> = emptyList(),
     val chats: List<TelegramChatItem> = emptyList(),
+    val tdSearchResults: List<TelegramChatItem>? = null,
     val isSyncingChats: Boolean = false,
     val chatListDensity: ChatListDensity = ChatListDensity.STANDARD,
     val chatPreviewsEnabled: Boolean = true,
@@ -52,18 +57,23 @@ data class ChatsUiState(
 
     val visibleChats: List<TelegramChatItem>
         get() {
+            val q = searchQuery.trim()
+            val baseChats = if (q.isNotBlank() && tdSearchResults != null) {
+                tdSearchResults
+            } else {
+                chats
+            }
             val folder = activeFolder
             val byFolder = when (folder?.filterTypeEnum()) {
-                FolderFilterType.PRIVATE -> chats.filter {
+                FolderFilterType.PRIVATE -> baseChats.filter {
                     it.kind == TelegramChatKind.PRIVATE || it.kind == TelegramChatKind.SECRET
                 }
-                FolderFilterType.GROUPS -> chats.filter { it.kind == TelegramChatKind.GROUP }
-                FolderFilterType.CHANNELS -> chats.filter { it.kind == TelegramChatKind.CHANNEL }
-                FolderFilterType.CUSTOM -> if (folder.includeMuted) chats else chats.filter { !it.isMuted }
-                else -> chats
+                FolderFilterType.GROUPS -> baseChats.filter { it.kind == TelegramChatKind.GROUP }
+                FolderFilterType.CHANNELS -> baseChats.filter { it.kind == TelegramChatKind.CHANNEL }
+                FolderFilterType.CUSTOM -> if (folder.includeMuted) baseChats else baseChats.filter { !it.isMuted }
+                else -> baseChats
             }
-            val q = searchQuery.trim()
-            return if (q.isBlank()) {
+            return if (q.isBlank() || tdSearchResults != null) {
                 byFolder
             } else {
                 byFolder.filter { chat ->
@@ -86,6 +96,8 @@ class ChatsViewModel(
     private val selectedFolderId = MutableStateFlow<Long?>(null)
     private val searchQuery = MutableStateFlow("")
     private val isSearchActive = MutableStateFlow(false)
+    private val tdSearchResults = MutableStateFlow<List<TelegramChatItem>?>(null)
+    private var searchJob: Job? = null
 
     private val localSlice = combine(
         chatFolderRepository.folders,
@@ -110,10 +122,18 @@ class ChatsViewModel(
     val uiState: StateFlow<ChatsUiState> = combine(
         localSlice,
         telegramSlice,
+        tdSearchResults,
         tdLibEngine.isSyncingChats,
         preferencesRepository.preferencesFlow,
         tdLibGateway.readiness,
-    ) { local, tg, syncing, prefs, readiness ->
+    ) { values ->
+        val local = values[0] as LocalChatsSlice
+        val tg = values[1] as TelegramChatsSlice
+        @Suppress("UNCHECKED_CAST")
+        val searchRes = values[2] as List<TelegramChatItem>?
+        val syncing = values[3] as Boolean
+        val prefs = values[4] as NexagramPreferences
+        val readiness = values[5] as TdLibReadinessSnapshot
         ChatsUiState(
             folders = local.folders,
             selectedFolderId = local.selectedFolderId ?: local.folders.firstOrNull()?.id,
@@ -126,6 +146,7 @@ class ChatsViewModel(
             currentUser = tg.currentUser,
             accounts = tg.accounts,
             chats = tg.chats,
+            tdSearchResults = searchRes,
             isSyncingChats = syncing,
             chatListDensity = prefs.chatListDensity,
             chatPreviewsEnabled = prefs.chatPreviewsEnabled,
@@ -164,11 +185,40 @@ class ChatsViewModel(
 
     fun toggleSearch(active: Boolean) {
         isSearchActive.value = active
-        if (!active) searchQuery.value = ""
+        if (!active) {
+            searchJob?.cancel()
+            searchQuery.value = ""
+            tdSearchResults.value = null
+        }
     }
 
     fun updateSearchQuery(query: String) {
         searchQuery.value = query
+        searchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            tdSearchResults.value = null
+            return
+        }
+        if (tdLibEngine.authState.value !is TelegramAuthState.Ready) {
+            tdSearchResults.value = null
+            return
+        }
+        searchJob = viewModelScope.launch {
+            delay(220L)
+            when (val res = tdLibEngine.searchChats(trimmed, limit = 60)) {
+                is TelegramClientResult.Success -> {
+                    if (isActive && searchQuery.value.trim() == trimmed) {
+                        tdSearchResults.value = res.value
+                    }
+                }
+                is TelegramClientResult.Failure -> {
+                    if (isActive && searchQuery.value.trim() == trimmed) {
+                        tdSearchResults.value = null
+                    }
+                }
+            }
+        }
     }
 
     fun createFolder(name: String, includeMuted: Boolean) {

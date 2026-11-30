@@ -1,7 +1,10 @@
 package com.example.ui.screens.chats
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,12 +38,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -50,9 +58,15 @@ import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -133,11 +147,18 @@ fun ChatDetailScreen(
     var draftInitialized by remember { mutableStateOf(false) }
     var showAttachmentSheet by remember { mutableStateOf(false) }
     var showEmojiBar by remember { mutableStateOf(false) }
+    var showFilterBar by remember { mutableStateOf(false) }
     var showVoiceChatSheet by remember { mutableStateOf(false) }
     var actionTargetMessage by remember { mutableStateOf<TelegramMessageItem?>(null) }
     var forwardTargetMessage by remember { mutableStateOf<TelegramMessageItem?>(null) }
+    var showBulkForwardSheet by remember { mutableStateOf(false) }
+    var showBulkDeleteDialog by remember { mutableStateOf(false) }
     var viewingImagePath by remember { mutableStateOf<Pair<String, String>?>(null) }
     var viewingVideoPath by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    BackHandler(enabled = uiState.isSelectionMode) {
+        viewModel.clearSelection()
+    }
 
     // Voice note recorder state
     val voiceRecorder = remember(context) { VoiceNoteRecorder(context) }
@@ -254,13 +275,31 @@ fun ChatDetailScreen(
         }
     }
 
+    val startVoiceRecording: () -> Unit = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            val started = voiceRecorder.startRecording()
+            isRecordingVoice = started
+            if (!started) {
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Unable to start voice recorder on this device.")
+                }
+            }
+        } else {
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
     val messageLookup = remember(uiState.messages) {
         uiState.messages.associateBy { it.messageId }
     }
     val displayedMessages = if (uiState.isSearchActive && uiState.searchQuery.isNotBlank()) {
         uiState.searchResults
     } else {
-        uiState.messages
+        uiState.filteredMessages
     }
 
     Scaffold(
@@ -268,85 +307,190 @@ fun ChatDetailScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-                navigationIcon = {
-                    IconButton(
-                        onClick = onNavigateBack,
-                        modifier = Modifier.testTag("chat_detail_back_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back to chats",
+            if (uiState.isSelectionMode) {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    ),
+                    navigationIcon = {
+                        IconButton(
+                            onClick = viewModel::clearSelection,
+                            modifier = Modifier.testTag("chat_detail_clear_selection"),
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = "Exit multi-select")
+                        }
+                    },
+                    title = {
+                        Text(
+                            text = "${uiState.selectedMessageIds.size} selected",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
-                    }
-                },
-                title = {
-                    if (uiState.isSearchActive) {
-                        OutlinedTextField(
-                            value = uiState.searchQuery,
-                            onValueChange = viewModel::updateSearchQuery,
-                            placeholder = { Text("Search messages…") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("chat_detail_search_input"),
-                        )
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TelegramAvatar(
-                                title = uiState.chat?.title ?: "Chat",
-                                localFilePath = uiState.chat?.avatarLocalPath,
-                                size = 38.dp,
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = viewModel::selectAllVisible,
+                            modifier = Modifier.testTag("chat_detail_select_all"),
+                        ) {
+                            Icon(Icons.Filled.SelectAll, contentDescription = "Select all visible messages")
+                        }
+                        IconButton(
+                            onClick = { showBulkForwardSheet = true },
+                            modifier = Modifier.testTag("chat_detail_bulk_forward"),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Forward, contentDescription = "Forward selected messages")
+                        }
+                        IconButton(
+                            onClick = {
+                                val transcript = viewModel.buildSelectedTranscript()
+                                if (transcript != null) {
+                                    clipboard.setText(AnnotatedString(transcript))
+                                    viewModel.clearSelection()
+                                    coroutineScope.launch { snackbarHostState.showSnackbar("Selected messages copied") }
+                                } else {
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar("Protected or secret messages cannot be copied.")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("chat_detail_bulk_copy"),
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy selected messages")
+                        }
+                        IconButton(
+                            onClick = {
+                                val transcript = viewModel.buildSelectedTranscript()
+                                if (transcript != null) {
+                                    sharePlainText(context, transcript)
+                                    viewModel.clearSelection()
+                                } else {
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar("Protected or secret messages cannot be shared.")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("chat_detail_bulk_share"),
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = "Share selected messages")
+                        }
+                        IconButton(
+                            onClick = {
+                                viewModel.bulkArchiveSelected { feedback ->
+                                    coroutineScope.launch { snackbarHostState.showSnackbar(feedback) }
+                                }
+                            },
+                            modifier = Modifier.testTag("chat_detail_bulk_archive"),
+                        ) {
+                            Icon(Icons.Filled.Lock, contentDescription = "Archive selected to Vault")
+                        }
+                        IconButton(
+                            onClick = { showBulkDeleteDialog = true },
+                            modifier = Modifier.testTag("chat_detail_bulk_delete"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Delete,
+                                contentDescription = "Delete selected messages",
+                                tint = MaterialTheme.colorScheme.error,
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = uiState.chat?.title ?: "Conversation",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                        }
+                    },
+                )
+            } else {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                    navigationIcon = {
+                        IconButton(
+                            onClick = onNavigateBack,
+                            modifier = Modifier.testTag("chat_detail_back_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back to chats",
+                            )
+                        }
+                    },
+                    title = {
+                        if (uiState.isSearchActive) {
+                            OutlinedTextField(
+                                value = uiState.searchQuery,
+                                onValueChange = viewModel::updateSearchQuery,
+                                placeholder = { Text("Search messages…") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("chat_detail_search_input"),
+                            )
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TelegramAvatar(
+                                    title = uiState.chat?.title ?: "Chat",
+                                    localFilePath = uiState.chat?.avatarLocalPath,
+                                    size = 38.dp,
                                 )
-                                Text(
-                                    text = buildString {
-                                        append(uiState.chat?.kind?.label ?: "Telegram")
-                                        if (uiState.chat?.hasProtectedContent == true) append(" · Protected")
-                                        if ((uiState.chat?.activeGroupCallId ?: 0) > 0) append(" · Voice Chat Live")
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = uiState.chat?.title ?: "Conversation",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append(uiState.chat?.kind?.label ?: "Telegram")
+                                            if (uiState.chat?.hasProtectedContent == true) append(" · Protected")
+                                            if ((uiState.chat?.activeGroupCallId ?: 0) > 0) append(" · Voice Chat Live")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    actions = {
+                        val callId = uiState.chat?.activeGroupCallId ?: 0
+                        if (callId > 0 && !uiState.isSearchActive) {
+                            IconButton(
+                                onClick = { showVoiceChatSheet = true },
+                                modifier = Modifier.testTag("chat_detail_voice_chat_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.GraphicEq,
+                                    contentDescription = "Open group voice chat",
+                                    tint = ext.verified,
                                 )
                             }
                         }
-                    }
-                },
-                actions = {
-                    val callId = uiState.chat?.activeGroupCallId ?: 0
-                    if (callId > 0 && !uiState.isSearchActive) {
+                        if (!uiState.isSearchActive) {
+                            IconButton(
+                                onClick = { showFilterBar = !showFilterBar },
+                                modifier = Modifier.testTag("chat_detail_filter_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.FilterList,
+                                    contentDescription = "Filter messages by type",
+                                    tint = if (showFilterBar || uiState.messageFilter != ChatMessageFilter.ALL) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
                         IconButton(
-                            onClick = { showVoiceChatSheet = true },
-                            modifier = Modifier.testTag("chat_detail_voice_chat_button"),
+                            onClick = { viewModel.toggleSearch(!uiState.isSearchActive) },
+                            modifier = Modifier.testTag("chat_detail_search_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.GraphicEq,
-                                contentDescription = "Open group voice chat",
-                                tint = ext.verified,
+                                imageVector = if (uiState.isSearchActive) Icons.Filled.Close else Icons.Filled.Search,
+                                contentDescription = if (uiState.isSearchActive) "Close search" else "Search messages",
                             )
                         }
-                    }
-                    IconButton(
-                        onClick = { viewModel.toggleSearch(!uiState.isSearchActive) },
-                        modifier = Modifier.testTag("chat_detail_search_button"),
-                    ) {
-                        Icon(
-                            imageVector = if (uiState.isSearchActive) Icons.Filled.Close else Icons.Filled.Search,
-                            contentDescription = if (uiState.isSearchActive) "Close search" else "Search messages",
-                        )
-                    }
-                },
-            )
+                    },
+                )
+            }
         },
         floatingActionButton = {
             if (showScrollToBottom) {
@@ -497,7 +641,12 @@ fun ChatDetailScreen(
                         }
                         OutlinedTextField(
                             value = composerText,
-                            onValueChange = { composerText = it },
+                            onValueChange = { next ->
+                                composerText = next
+                                if (next.isNotBlank()) {
+                                    viewModel.notifyTyping()
+                                }
+                            },
                             placeholder = {
                                 Text(
                                     if (uiState.editingMessage != null) "Edit message…" else "Message…",
@@ -548,23 +697,7 @@ fun ChatDetailScreen(
                                 modifier = Modifier.size(46.dp),
                             ) {
                                 IconButton(
-                                    onClick = {
-                                        val granted = ContextCompat.checkSelfPermission(
-                                            context,
-                                            Manifest.permission.RECORD_AUDIO,
-                                        ) == PackageManager.PERMISSION_GRANTED
-                                        if (granted) {
-                                            val started = voiceRecorder.startRecording()
-                                            isRecordingVoice = started
-                                            if (!started) {
-                                                coroutineScope.launch {
-                                                    snackbarHostState.showSnackbar("Unable to start voice recorder on this device.")
-                                                }
-                                            }
-                                        } else {
-                                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                        }
-                                    },
+                                    onClick = startVoiceRecording,
                                     modifier = Modifier.testTag("chat_detail_record_voice_button"),
                                 ) {
                                     Icon(
@@ -593,6 +726,76 @@ fun ChatDetailScreen(
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
             ) {
+                if (uiState.ghostHoldReadReceipts && !uiState.isSelectionMode) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("chat_detail_ghost_banner"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.VisibilityOff,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Ghost Mode: Read receipts held",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    viewModel.markMessagesRead { feedback ->
+                                        coroutineScope.launch { snackbarHostState.showSnackbar(feedback) }
+                                    }
+                                },
+                                modifier = Modifier.testTag("chat_detail_ghost_mark_read"),
+                            ) {
+                                Text("Mark Read")
+                            }
+                        }
+                    }
+                }
+
+                if ((showFilterBar || uiState.messageFilter != ChatMessageFilter.ALL) && !uiState.isSearchActive) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(ChatMessageFilter.entries, key = { it.name }) { filter ->
+                                FilterChip(
+                                    selected = uiState.messageFilter == filter,
+                                    onClick = { viewModel.setMessageFilter(filter) },
+                                    label = { Text(filter.label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                    ),
+                                    modifier = Modifier.testTag("chat_filter_${filter.name.lowercase()}"),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 uiState.errorMessage?.let { err ->
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
@@ -626,10 +829,11 @@ fun ChatDetailScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = if (uiState.isSearchActive) {
-                                "No matching messages found in this chat."
-                            } else {
-                                "No messages loaded yet. Pull older history or send a message below."
+                            text = when {
+                                uiState.isSearchActive -> "No matching messages found in this chat."
+                                uiState.messageFilter != ChatMessageFilter.ALL ->
+                                    "No ${uiState.messageFilter.label.lowercase()} messages in loaded history."
+                                else -> "No messages loaded yet. Pull older history or send a message below."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -655,6 +859,7 @@ fun ChatDetailScreen(
                                 !msg.isOutgoing &&
                                 msg.messageId > lastReadInboxId &&
                                 (olderMsg == null || olderMsg.messageId <= lastReadInboxId)
+                            val isSelected = msg.messageId in uiState.selectedMessageIds
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (showDateSeparator) {
@@ -669,7 +874,16 @@ fun ChatDetailScreen(
                                     transfer = msg.mediaFileId?.let { uiState.trackedFiles[it] },
                                     isReadByRecipient = msg.isOutgoing && lastReadOutboxId >= msg.messageId,
                                     bubbleStyle = uiState.bubbleStyle,
-                                    onLongClick = { actionTargetMessage = msg },
+                                    isSelectionMode = uiState.isSelectionMode,
+                                    isSelected = isSelected,
+                                    onToggleSelect = { viewModel.toggleMessageSelection(msg.messageId) },
+                                    onLongClick = {
+                                        if (uiState.isSelectionMode) {
+                                            viewModel.toggleMessageSelection(msg.messageId)
+                                        } else {
+                                            actionTargetMessage = msg
+                                        }
+                                    },
                                     onDownloadMedia = {
                                         viewModel.downloadMedia(msg) { feedback ->
                                             coroutineScope.launch { snackbarHostState.showSnackbar(feedback) }
@@ -721,10 +935,14 @@ fun ChatDetailScreen(
                 }
             },
             onReply = { viewModel.startReply(msg) },
+            onSelectMultiple = { viewModel.startSelectionWith(msg.messageId) },
             onEdit = { viewModel.startEdit(msg) },
             onCopy = {
                 clipboard.setText(AnnotatedString(msg.text))
                 coroutineScope.launch { snackbarHostState.showSnackbar("Message text copied") }
+            },
+            onShare = {
+                sharePlainText(context, "${msg.senderLabel}: ${msg.text}")
             },
             onForward = { forwardTargetMessage = msg },
             onTogglePin = {
@@ -754,12 +972,66 @@ fun ChatDetailScreen(
     forwardTargetMessage?.let { msg ->
         ForwardTargetSheet(
             chats = uiState.availableForwardChats,
+            title = "Forward Message To",
             onSelectChat = { targetChat ->
                 viewModel.forwardMessage(msg, targetChat) { feedback ->
                     coroutineScope.launch { snackbarHostState.showSnackbar(feedback) }
                 }
             },
             onDismiss = { forwardTargetMessage = null },
+        )
+    }
+
+    if (showBulkForwardSheet && uiState.isSelectionMode) {
+        ForwardTargetSheet(
+            chats = uiState.availableForwardChats,
+            title = "Forward ${uiState.selectedMessageIds.size} Message(s) To",
+            onSelectChat = { targetChat ->
+                viewModel.bulkForwardSelected(targetChat) { feedback ->
+                    coroutineScope.launch { snackbarHostState.showSnackbar(feedback) }
+                }
+            },
+            onDismiss = { showBulkForwardSheet = false },
+        )
+    }
+
+    if (showBulkDeleteDialog && uiState.isSelectionMode) {
+        val count = uiState.selectedMessageIds.size
+        AlertDialog(
+            onDismissRequest = { showBulkDeleteDialog = false },
+            title = { Text("Delete $count Selected Message(s)?") },
+            text = {
+                Text("Choose whether to remove these messages only on your account or delete for everyone where Telegram permits.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showBulkDeleteDialog = false
+                        viewModel.bulkDeleteSelected(revoke = true) { feedback ->
+                            coroutineScope.launch { snackbarHostState.showSnackbar(feedback) }
+                        }
+                    },
+                ) {
+                    Text("Delete for Everyone", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { showBulkDeleteDialog = false }) {
+                        Text("Cancel")
+                    }
+                    TextButton(
+                        onClick = {
+                            showBulkDeleteDialog = false
+                            viewModel.bulkDeleteSelected(revoke = false) { feedback ->
+                                coroutineScope.launch { snackbarHostState.showSnackbar(feedback) }
+                            }
+                        },
+                    ) {
+                        Text("Delete for Me")
+                    }
+                }
+            },
         )
     }
 
@@ -778,6 +1050,7 @@ fun ChatDetailScreen(
             onPickDocument = {
                 documentPickerLauncher.launch(arrayOf("*/*"))
             },
+            onRecordVoiceNote = startVoiceRecording,
             onDismiss = { showAttachmentSheet = false },
         )
     }
@@ -834,6 +1107,9 @@ private fun MessageBubbleRow(
     transfer: TelegramFileTransfer?,
     isReadByRecipient: Boolean,
     bubbleStyle: ChatBubbleStyle,
+    isSelectionMode: Boolean,
+    isSelected: Boolean,
+    onToggleSelect: () -> Unit,
     onLongClick: () -> Unit,
     onDownloadMedia: () -> Unit,
     onCancelDownload: (Int) -> Unit,
@@ -859,17 +1135,40 @@ private fun MessageBubbleRow(
     val effectivePath = transfer?.localPath?.takeIf { File(it).exists() }
         ?: message.mediaLocalPath?.takeIf { File(it).exists() }
 
-    Box(modifier = Modifier.fillMaxWidth()) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                else Color.Transparent
+            )
+            .padding(vertical = if (isSelected) 2.dp else 0.dp),
+    ) {
+        if (isSelectionMode) {
+            Icon(
+                imageVector = Icons.Filled.CheckCircle,
+                contentDescription = if (isSelected) "Selected" else "Not selected",
+                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier
+                    .align(if (message.isOutgoing) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 6.dp)
+                    .size(20.dp),
+            )
+        }
         Surface(
             shape = bubbleShape,
             color = bubbleColor,
+            border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
             modifier = Modifier
                 .align(if (message.isOutgoing) Alignment.CenterEnd else Alignment.CenterStart)
                 .widthIn(max = 320.dp)
                 .clip(bubbleShape)
                 .combinedClickable(
                     onClick = {
-                        if (effectivePath != null) {
+                        if (isSelectionMode) {
+                            onToggleSelect()
+                        } else if (effectivePath != null) {
                             when (message.mediaKind) {
                                 TelegramMediaKind.PHOTO -> onOpenImage(effectivePath, message.senderLabel)
                                 TelegramMediaKind.VIDEO, TelegramMediaKind.ANIMATION ->
@@ -1219,4 +1518,12 @@ private fun formatDuration(totalSec: Int): String {
     val mins = totalSec / 60
     val secs = totalSec % 60
     return String.format(Locale.US, "%d:%02d", mins, secs)
+}
+
+private fun sharePlainText(context: Context, text: String) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    context.startActivity(Intent.createChooser(intent, "Share Message"))
 }

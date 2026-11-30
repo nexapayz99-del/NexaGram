@@ -63,11 +63,7 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle()
 
             val effectiveTheme = preferences.effectiveThemeMode(activeSlotId)
-            val darkTheme = when (effectiveTheme) {
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK, ThemeMode.AMOLED -> true
-            }
+            val darkTheme = effectiveTheme.isDarkPalette ?: isSystemInDarkTheme()
 
             // Apply real Android FLAG_SECURE screen protection when enabled in Privacy Dashboard
             LaunchedEffect(preferences.screenSecurityEnabled) {

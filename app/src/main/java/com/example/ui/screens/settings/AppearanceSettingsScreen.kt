@@ -157,6 +157,8 @@ fun AppearanceSettingsScreen(
                                 items(ThemeMode.entries, key = { it.name }) { mode ->
                                     val icon = when (mode) {
                                         ThemeMode.SYSTEM -> Icons.Filled.PhoneAndroid
+                                        ThemeMode.ROYAL_BLUE -> Icons.Filled.ColorLens
+                                        ThemeMode.METALLIC_SILVER -> Icons.Filled.Wallpaper
                                         ThemeMode.LIGHT -> Icons.Filled.LightMode
                                         ThemeMode.DARK -> Icons.Filled.DarkMode
                                         ThemeMode.AMOLED -> Icons.Filled.NightlightRound

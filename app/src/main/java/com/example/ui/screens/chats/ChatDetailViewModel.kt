@@ -8,7 +8,6 @@ import com.example.data.local.VaultSourceType
 import com.example.data.preferences.ChatBackgroundPreset
 import com.example.data.preferences.ChatBubbleStyle
 import com.example.data.preferences.MicAppearanceStyle
-import com.example.data.preferences.NexagramPreferences
 import com.example.data.preferences.PreferencesRepository
 import com.example.data.repository.VaultRepository
 import com.example.data.telegram.TdLibEngine
@@ -16,6 +15,7 @@ import com.example.data.telegram.TelegramActionResult
 import com.example.data.telegram.TelegramChatItem
 import com.example.data.telegram.TelegramChatKind
 import com.example.data.telegram.TelegramFileTransfer
+import com.example.data.telegram.TelegramMediaKind
 import com.example.data.telegram.TelegramMessageItem
 import com.example.data.telegram.TelegramVoiceCallSnapshot
 import kotlinx.coroutines.CoroutineScope
@@ -24,8 +24,38 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+enum class ChatMessageFilter(val label: String) {
+    ALL("All"),
+    MEDIA("Media"),
+    DOCUMENTS("Files"),
+    VOICE("Voice"),
+    LINKS("Links"),
+    PINNED("Pinned"),
+}
+
+private val UrlPattern = Regex("""https?://\S+|www\.\S+""", RegexOption.IGNORE_CASE)
+
+fun filterChatMessages(
+    messages: List<TelegramMessageItem>,
+    filter: ChatMessageFilter,
+): List<TelegramMessageItem> = when (filter) {
+    ChatMessageFilter.ALL -> messages
+    ChatMessageFilter.MEDIA -> messages.filter {
+        it.mediaKind == TelegramMediaKind.PHOTO ||
+            it.mediaKind == TelegramMediaKind.VIDEO ||
+            it.mediaKind == TelegramMediaKind.ANIMATION
+    }
+    ChatMessageFilter.DOCUMENTS -> messages.filter { it.mediaKind == TelegramMediaKind.DOCUMENT }
+    ChatMessageFilter.VOICE -> messages.filter {
+        it.mediaKind == TelegramMediaKind.VOICE || it.mediaKind == TelegramMediaKind.AUDIO
+    }
+    ChatMessageFilter.LINKS -> messages.filter { UrlPattern.containsMatchIn(it.text) }
+    ChatMessageFilter.PINNED -> messages.filter { it.isPinned }
+}
 
 data class ChatDetailUiState(
     val chat: TelegramChatItem? = null,
@@ -37,6 +67,10 @@ data class ChatDetailUiState(
     val backgroundPreset: ChatBackgroundPreset = ChatBackgroundPreset.ROYAL_CLEAN,
     val micAppearanceStyle: MicAppearanceStyle = MicAppearanceStyle.CLASSIC_SILVER,
     val nonBlinkingMicIndicator: Boolean = false,
+    val ghostHoldReadReceipts: Boolean = false,
+    val ghostSuppressTyping: Boolean = false,
+    val messageFilter: ChatMessageFilter = ChatMessageFilter.ALL,
+    val selectedMessageIds: Set<Long> = emptySet(),
     val isLoadingHistory: Boolean = false,
     val isSending: Boolean = false,
     val isSearchActive: Boolean = false,
@@ -46,13 +80,19 @@ data class ChatDetailUiState(
     val replyingTo: TelegramMessageItem? = null,
     val editingMessage: TelegramMessageItem? = null,
     val errorMessage: String? = null,
-)
+) {
+    val isSelectionMode: Boolean
+        get() = selectedMessageIds.isNotEmpty()
+
+    val filteredMessages: List<TelegramMessageItem>
+        get() = filterChatMessages(messages, messageFilter)
+}
 
 class ChatDetailViewModel(
     private val chatId: Long,
     private val tdLibEngine: TdLibEngine,
     private val vaultRepository: VaultRepository,
-    preferencesRepository: PreferencesRepository,
+    private val preferencesRepository: PreferencesRepository,
 ) : ViewModel() {
 
     private val isLoadingHistory = MutableStateFlow(false)
@@ -64,6 +104,9 @@ class ChatDetailViewModel(
     private val isSearching = MutableStateFlow(false)
     private val replyingTo = MutableStateFlow<TelegramMessageItem?>(null)
     private val editingMessage = MutableStateFlow<TelegramMessageItem?>(null)
+    private val messageFilter = MutableStateFlow(ChatMessageFilter.ALL)
+    private val selectedMessageIds = MutableStateFlow<Set<Long>>(emptySet())
+    private var lastTypingSentAtMs: Long = 0L
 
     private data class InteractionSlice(
         val isLoadingHistory: Boolean,
@@ -73,11 +116,13 @@ class ChatDetailViewModel(
         val editingMessage: TelegramMessageItem?,
     )
 
-    private data class SearchSlice(
+    private data class SearchAndSelectionSlice(
         val isSearchActive: Boolean,
         val searchQuery: String,
         val searchResults: List<TelegramMessageItem>,
         val isSearching: Boolean,
+        val messageFilter: ChatMessageFilter,
+        val selectedMessageIds: Set<Long>,
     )
 
     private data class EngineSlice(
@@ -98,13 +143,23 @@ class ChatDetailViewModel(
         InteractionSlice(loading, sending, err, reply, edit)
     }
 
-    private val searchSlice = combine(
+    private val searchAndSelectionSlice = combine(
         isSearchActive,
         searchQuery,
         searchResults,
         isSearching,
-    ) { active, query, results, searching ->
-        SearchSlice(active, query, results, searching)
+        messageFilter,
+        selectedMessageIds,
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        SearchAndSelectionSlice(
+            isSearchActive = values[0] as Boolean,
+            searchQuery = values[1] as String,
+            searchResults = values[2] as List<TelegramMessageItem>,
+            isSearching = values[3] as Boolean,
+            messageFilter = values[4] as ChatMessageFilter,
+            selectedMessageIds = values[5] as Set<Long>,
+        )
     }
 
     private val engineSlice = combine(
@@ -120,10 +175,12 @@ class ChatDetailViewModel(
     val uiState: StateFlow<ChatDetailUiState> = combine(
         engineSlice,
         preferencesRepository.preferencesFlow,
+        tdLibEngine.activeSlotIdFlow,
         interactionSlice,
-        searchSlice,
-    ) { engine, prefs, interaction, search ->
+        searchAndSelectionSlice,
+    ) { engine, prefs, activeSlotId, interaction, search ->
         val callId = engine.chat?.activeGroupCallId ?: 0
+        val ghost = prefs.effectiveGhostMode(activeSlotId)
         ChatDetailUiState(
             chat = engine.chat,
             messages = engine.messages,
@@ -134,6 +191,10 @@ class ChatDetailViewModel(
             backgroundPreset = prefs.chatBackgroundPreset,
             micAppearanceStyle = prefs.micAppearanceStyle,
             nonBlinkingMicIndicator = prefs.nonBlinkingMicIndicator,
+            ghostHoldReadReceipts = ghost.holdReadReceipts,
+            ghostSuppressTyping = ghost.suppressTypingIndicators,
+            messageFilter = search.messageFilter,
+            selectedMessageIds = search.selectedMessageIds,
             isLoadingHistory = interaction.isLoadingHistory,
             isSending = interaction.isSending,
             isSearchActive = search.isSearchActive,
@@ -153,11 +214,174 @@ class ChatDetailViewModel(
     init {
         viewModelScope.launch {
             isLoadingHistory.value = true
-            when (val res = tdLibEngine.openChatAndSyncHistory(chatId)) {
+            val prefs = preferencesRepository.preferencesFlow.first()
+            val ghost = prefs.effectiveGhostMode(tdLibEngine.activeSlotIdFlow.value)
+            when (val res = tdLibEngine.openChatAndSyncHistory(chatId, markAsRead = !ghost.holdReadReceipts)) {
                 is TelegramActionResult.Success -> errorMessage.value = null
                 is TelegramActionResult.Failure -> errorMessage.value = res.friendlyMessage
             }
             isLoadingHistory.value = false
+        }
+    }
+
+    fun markMessagesRead(onFeedback: (String) -> Unit) {
+        viewModelScope.launch {
+            when (val res = tdLibEngine.markChatMessagesRead(chatId)) {
+                is TelegramActionResult.Success -> onFeedback("Read receipts sent for visible messages.")
+                is TelegramActionResult.Failure -> onFeedback(res.friendlyMessage)
+            }
+        }
+    }
+
+    fun notifyTyping() {
+        if (uiState.value.ghostSuppressTyping || editingMessage.value != null) return
+        val now = System.currentTimeMillis()
+        if (now - lastTypingSentAtMs < 4_000L) return
+        lastTypingSentAtMs = now
+        viewModelScope.launch {
+            tdLibEngine.sendTypingAction(chatId)
+        }
+    }
+
+    fun setMessageFilter(filter: ChatMessageFilter) {
+        messageFilter.value = filter
+    }
+
+    fun startSelectionWith(messageId: Long) {
+        selectedMessageIds.value = selectedMessageIds.value + messageId
+    }
+
+    fun toggleMessageSelection(messageId: Long) {
+        val current = selectedMessageIds.value
+        selectedMessageIds.value = if (messageId in current) current - messageId else current + messageId
+    }
+
+    fun selectAllVisible() {
+        val visible = if (uiState.value.isSearchActive && uiState.value.searchQuery.isNotBlank()) {
+            uiState.value.searchResults
+        } else {
+            uiState.value.filteredMessages
+        }
+        selectedMessageIds.value = visible.map { it.messageId }.toSet()
+    }
+
+    fun clearSelection() {
+        selectedMessageIds.value = emptySet()
+    }
+
+    private fun selectedMessagesInOrder(): List<TelegramMessageItem> {
+        val selected = selectedMessageIds.value
+        if (selected.isEmpty()) return emptyList()
+        val combinedPool = (uiState.value.messages + uiState.value.searchResults).distinctBy { it.messageId }
+        return combinedPool
+            .filter { it.messageId in selected }
+            .sortedBy { it.timestampSec }
+    }
+
+    fun buildSelectedTranscript(): String? {
+        val chat = uiState.value.chat
+        if (chat?.hasProtectedContent == true || chat?.kind == TelegramChatKind.SECRET) return null
+        val eligible = selectedMessagesInOrder().filter { it.canBeSaved && !it.isSelfDestructing }
+        if (eligible.isEmpty()) return null
+        return eligible.joinToString(separator = "\n\n") { msg ->
+            val body = buildString {
+                msg.mediaBadge?.let { append("[$it] ") }
+                append(msg.text)
+            }.trim().ifBlank { msg.mediaKind.label }
+            "${msg.senderLabel}: $body"
+        }
+    }
+
+    fun bulkForwardSelected(toChat: TelegramChatItem, onFeedback: (String) -> Unit) {
+        val chat = uiState.value.chat
+        if (chat?.hasProtectedContent == true || chat?.kind == TelegramChatKind.SECRET) {
+            onFeedback("Protected or secret chat messages cannot be forwarded.")
+            clearSelection()
+            return
+        }
+        val eligibleIds = selectedMessagesInOrder()
+            .filter { it.canBeSaved && !it.isSelfDestructing }
+            .map { it.messageId }
+            .toLongArray()
+        if (eligibleIds.isEmpty()) {
+            onFeedback("No eligible messages selected for forwarding.")
+            clearSelection()
+            return
+        }
+        viewModelScope.launch {
+            when (val res = tdLibEngine.forwardMessages(chatId, toChat.chatId, eligibleIds)) {
+                is TelegramActionResult.Success -> {
+                    clearSelection()
+                    onFeedback("Forwarded ${eligibleIds.size} message(s) to ${toChat.title}")
+                }
+                is TelegramActionResult.Failure -> onFeedback(res.friendlyMessage)
+            }
+        }
+    }
+
+    fun bulkDeleteSelected(revoke: Boolean, onFeedback: (String) -> Unit) {
+        val ids = selectedMessageIds.value.toLongArray()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            when (val res = tdLibEngine.deleteMessages(chatId, ids, revoke)) {
+                is TelegramActionResult.Success -> {
+                    clearSelection()
+                    onFeedback(
+                        if (revoke) "Deleted ${ids.size} message(s) for everyone"
+                        else "Deleted ${ids.size} message(s)"
+                    )
+                }
+                is TelegramActionResult.Failure -> onFeedback(res.friendlyMessage)
+            }
+        }
+    }
+
+    fun bulkArchiveSelected(onFeedback: (String) -> Unit) {
+        val chat = uiState.value.chat
+        if (chat?.hasProtectedContent == true || chat?.kind == TelegramChatKind.SECRET) {
+            onFeedback("Protected or secret chat messages cannot be archived.")
+            clearSelection()
+            return
+        }
+        val eligible = selectedMessagesInOrder().filter { it.canBeSaved && !it.isSelfDestructing }
+        if (eligible.isEmpty()) {
+            onFeedback("Selected messages are protected or ineligible for archiving.")
+            clearSelection()
+            return
+        }
+        viewModelScope.launch {
+            val source = when (chat?.kind) {
+                TelegramChatKind.PRIVATE, TelegramChatKind.SECRET -> VaultSourceType.PRIVATE_CHAT
+                TelegramChatKind.GROUP -> VaultSourceType.GROUP
+                TelegramChatKind.CHANNEL -> VaultSourceType.CHANNEL
+                null -> VaultSourceType.MANUAL_CAPTURE
+            }
+            var archivedCount = 0
+            eligible.forEach { message ->
+                val body = buildString {
+                    message.mediaBadge?.let { append("[$it] ") }
+                    append(message.text)
+                }.trim()
+                if (body.isNotBlank()) {
+                    vaultRepository.archiveMessage(
+                        senderName = message.senderLabel,
+                        senderHandle = "",
+                        senderTelegramId = message.senderUserId?.toString().orEmpty(),
+                        chatTitle = chat?.title ?: "Telegram Chat",
+                        messageBody = body,
+                        category = VaultCategory.IMPORTANT,
+                        sourceType = source,
+                        evidenceNotes = "Bulk-archived from synced Telegram chat #$chatId (msg #${message.messageId})",
+                        originalTimestampMillis = message.timestampSec.toLong() * 1000L,
+                    )
+                    archivedCount += 1
+                }
+            }
+            clearSelection()
+            onFeedback(
+                if (archivedCount > 0) "Archived $archivedCount message(s) to Vault with SHA-256."
+                else "No text content available in selected messages."
+            )
         }
     }
 

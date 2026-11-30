@@ -3,6 +3,7 @@ package com.example.ui.screens.privacy
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.preferences.GhostModeConfig
 import com.example.data.preferences.MicAppearanceStyle
 import com.example.data.preferences.NexagramPreferences
 import com.example.data.preferences.NotificationPrivacyMode
@@ -21,6 +22,9 @@ import kotlinx.coroutines.launch
 
 data class PrivacyUiState(
     val preferences: NexagramPreferences = NexagramPreferences(),
+    val activeSlotId: Long? = null,
+    val effectiveGhostMode: GhostModeConfig = GhostModeConfig(),
+    val hasAccountGhostOverride: Boolean = false,
     val isTelegramConnected: Boolean = false,
     val lastSyncFeedback: String? = null,
 )
@@ -34,11 +38,15 @@ class PrivacyViewModel(
 
     val uiState: StateFlow<PrivacyUiState> = combine(
         preferencesRepository.preferencesFlow,
+        tdLibEngine.activeSlotIdFlow,
         tdLibEngine.authState,
         lastSyncFeedback,
-    ) { prefs, authState, feedback ->
+    ) { prefs, slotId, authState, feedback ->
         PrivacyUiState(
             preferences = prefs,
+            activeSlotId = slotId,
+            effectiveGhostMode = prefs.effectiveGhostMode(slotId),
+            hasAccountGhostOverride = slotId != null && prefs.perAccountGhostModeOverrides.containsKey(slotId),
             isTelegramConnected = authState is TelegramAuthState.Ready,
             lastSyncFeedback = feedback,
         )
@@ -50,6 +58,62 @@ class PrivacyViewModel(
 
     fun consumeSyncFeedback() {
         lastSyncFeedback.value = null
+    }
+
+    fun setGhostModeScopePerAccount(perAccount: Boolean) {
+        val state = uiState.value
+        val slotId = state.activeSlotId ?: return
+        viewModelScope.launch {
+            if (perAccount) {
+                preferencesRepository.setGhostModeConfig(state.effectiveGhostMode, accountSlotId = slotId)
+                lastSyncFeedback.value = "Ghost Mode customized independently for account slot #$slotId."
+            } else {
+                preferencesRepository.clearAccountGhostModeOverride(slotId)
+                lastSyncFeedback.value = "Account slot #$slotId now inherits global Ghost Mode defaults."
+            }
+        }
+    }
+
+    fun toggleAllGhostMode(enabled: Boolean) {
+        updateGhostConfig {
+            GhostModeConfig(
+                holdReadReceipts = enabled,
+                suppressTypingIndicators = enabled,
+                suppressOnlinePresence = enabled,
+                autoArchiveBeforeDelete = it.autoArchiveBeforeDelete,
+            )
+        }
+    }
+
+    fun setHoldReadReceipts(enabled: Boolean) {
+        updateGhostConfig { it.copy(holdReadReceipts = enabled) }
+    }
+
+    fun setSuppressTypingIndicators(enabled: Boolean) {
+        updateGhostConfig { it.copy(suppressTypingIndicators = enabled) }
+    }
+
+    fun setSuppressOnlinePresence(enabled: Boolean) {
+        updateGhostConfig { it.copy(suppressOnlinePresence = enabled) }
+        viewModelScope.launch {
+            val res = tdLibEngine.setOnlinePresenceSuppressed(enabled)
+            if (res is TelegramActionResult.Failure) {
+                lastSyncFeedback.value = "Saved locally; TDLib presence note: ${res.friendlyMessage}"
+            }
+        }
+    }
+
+    fun setAutoArchiveBeforeDelete(enabled: Boolean) {
+        updateGhostConfig { it.copy(autoArchiveBeforeDelete = enabled) }
+    }
+
+    private fun updateGhostConfig(transform: (GhostModeConfig) -> GhostModeConfig) {
+        val state = uiState.value
+        val targetSlot = if (state.hasAccountGhostOverride) state.activeSlotId else null
+        val updated = transform(state.effectiveGhostMode)
+        viewModelScope.launch {
+            preferencesRepository.setGhostModeConfig(updated, accountSlotId = targetSlot)
+        }
     }
 
     fun setOnlineVisibility(rule: VisibilityRule) {

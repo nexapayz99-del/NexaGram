@@ -23,10 +23,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DoNotDisturbOn
+import androidx.compose.material.icons.filled.EditOff
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.ForwardToInbox
 import androidx.compose.material.icons.filled.GppGood
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MarkChatUnread
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PhonelinkLock
@@ -35,6 +40,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -98,8 +104,9 @@ fun PrivacyDashboardScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val prefs = uiState.preferences
+    val ghost = uiState.effectiveGhostMode
     val ext = LocalNexagramColors.current
-    val privacyScore = remember(prefs) { prefs.computePrivacyScore() }
+    val privacyScore = remember(prefs, uiState.activeSlotId) { prefs.computePrivacyScore(uiState.activeSlotId) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     var activePicker by remember { mutableStateOf<VisibilityTarget?>(null) }
@@ -242,6 +249,128 @@ fun PrivacyDashboardScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFC8D7F2),
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // Dedicated Ghost Mode Dashboard
+                item(key = "ghost_mode_header") {
+                    NexagramSectionHeader(
+                        title = "Ghost Mode Dashboard",
+                        badge = if (ghost.isAnyEnabled) "${ghost.activeControlCount} Active" else "Off",
+                    )
+                }
+
+                item(key = "ghost_mode_card") {
+                    NexagramCard {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            PrivacySwitchRow(
+                                icon = Icons.Filled.VisibilityOff,
+                                title = "Ghost Mode Quick Toggle",
+                                description = "Enable read-receipt hold, typing suppression, and foreground online pause together.",
+                                checked = ghost.holdReadReceipts &&
+                                    ghost.suppressTypingIndicators &&
+                                    ghost.suppressOnlinePresence,
+                                onCheckedChange = viewModel::toggleAllGhostMode,
+                                testTag = "ghost_mode_master_switch",
+                            )
+                            if (uiState.activeSlotId != null) {
+                                HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Scope:",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    FilterChip(
+                                        selected = !uiState.hasAccountGhostOverride,
+                                        onClick = { viewModel.setGhostModeScopePerAccount(false) },
+                                        label = { Text("Global Default") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                        ),
+                                        modifier = Modifier.testTag("ghost_scope_global"),
+                                    )
+                                    FilterChip(
+                                        selected = uiState.hasAccountGhostOverride,
+                                        onClick = { viewModel.setGhostModeScopePerAccount(true) },
+                                        label = { Text("Account #${uiState.activeSlotId}") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                        ),
+                                        modifier = Modifier.testTag("ghost_scope_account"),
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
+                            PrivacySwitchRow(
+                                icon = Icons.Filled.MarkChatUnread,
+                                title = "Hold Read Receipts on Open",
+                                description = "Do not invoke TDLib viewMessages automatically when opening a chat. Use Mark Read inside the chat when ready.",
+                                checked = ghost.holdReadReceipts,
+                                onCheckedChange = viewModel::setHoldReadReceipts,
+                                testTag = "ghost_hold_read_receipts_switch",
+                            )
+                            HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
+                            PrivacySwitchRow(
+                                icon = Icons.Filled.EditOff,
+                                title = "Suppress Typing Indicators",
+                                description = "Stop sending TDLib ChatActionTyping updates while composing messages.",
+                                checked = ghost.suppressTypingIndicators,
+                                onCheckedChange = viewModel::setSuppressTypingIndicators,
+                                testTag = "ghost_suppress_typing_switch",
+                            )
+                            HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
+                            PrivacySwitchRow(
+                                icon = Icons.Filled.DoNotDisturbOn,
+                                title = "Pause Foreground Online Heartbeat",
+                                description = "Sets TDLib option online=false while browsing. Replying or another Telegram device still updates server status.",
+                                checked = ghost.suppressOnlinePresence,
+                                onCheckedChange = viewModel::setSuppressOnlinePresence,
+                                testTag = "ghost_suppress_online_switch",
+                            )
+                            HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
+                            PrivacySwitchRow(
+                                icon = Icons.Filled.Archive,
+                                title = "Auto-Archive Eligible Deleted Messages",
+                                description = "Optionally snapshot already-received non-protected messages into your local Vault before remote deletion. Never captures secret chats or self-destructing media.",
+                                checked = ghost.autoArchiveBeforeDelete,
+                                onCheckedChange = viewModel::setAutoArchiveBeforeDelete,
+                                testTag = "ghost_auto_archive_deleted_switch",
+                            )
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Info,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Honest Telegram API Scope: Ghost Mode uses only client-side TDLib controls (deferring viewMessages, omitting sendChatAction, and setting option online=false). Sending messages or reading chats on another device will still update status on Telegram servers.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                }
                             }
                         }
                     }

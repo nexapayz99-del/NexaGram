@@ -53,6 +53,29 @@ enum class MicAppearanceStyle(val label: String) {
     MINIMAL_RING("Minimal Halo"),
 }
 
+/**
+ * Ghost Mode & client-supported presence controls.
+ * Strictly honors Telegram API capabilities — never fakes server-side offline states
+ * or bypasses protected content / secret chat / self-destructing media restrictions.
+ */
+data class GhostModeConfig(
+    val holdReadReceipts: Boolean = false,
+    val suppressTypingIndicators: Boolean = false,
+    val suppressOnlinePresence: Boolean = false,
+    val autoArchiveBeforeDelete: Boolean = false,
+) {
+    val isAnyEnabled: Boolean
+        get() = holdReadReceipts || suppressTypingIndicators || suppressOnlinePresence || autoArchiveBeforeDelete
+
+    val activeControlCount: Int
+        get() = listOf(
+            holdReadReceipts,
+            suppressTypingIndicators,
+            suppressOnlinePresence,
+            autoArchiveBeforeDelete,
+        ).count { it }
+}
+
 data class NexagramPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val fontProfile: FontProfile = FontProfile.ROYAL_OUTFIT,
@@ -64,7 +87,9 @@ data class NexagramPreferences(
     val navigationAppearance: NavigationAppearance = NavigationAppearance.LABELED,
     val notificationSoundProfile: NotificationSoundProfile = NotificationSoundProfile.ROYAL_CHIME,
     val perAccountThemeOverrides: Map<Long, ThemeMode> = emptyMap(),
-    // Privacy Suite
+    // Privacy Suite & Ghost Mode
+    val ghostMode: GhostModeConfig = GhostModeConfig(),
+    val perAccountGhostModeOverrides: Map<Long, GhostModeConfig> = emptyMap(),
     val onlineVisibility: VisibilityRule = VisibilityRule.MY_CONTACTS,
     val lastSeenVisibility: VisibilityRule = VisibilityRule.MY_CONTACTS,
     val profilePhotoVisibility: VisibilityRule = VisibilityRule.MY_CONTACTS,
@@ -87,7 +112,11 @@ data class NexagramPreferences(
     fun effectiveThemeMode(activeSlotId: Long?): ThemeMode =
         if (activeSlotId != null) perAccountThemeOverrides[activeSlotId] ?: themeMode else themeMode
 
-    fun computePrivacyScore(): Int {
+    fun effectiveGhostMode(activeSlotId: Long?): GhostModeConfig =
+        if (activeSlotId != null) perAccountGhostModeOverrides[activeSlotId] ?: ghostMode else ghostMode
+
+    fun computePrivacyScore(activeSlotId: Long? = null): Int {
+        val activeGhost = effectiveGhostMode(activeSlotId)
         var score = 15 // Baseline: protected media rules strictly enforced + Keystore encrypted TDLib DB
         score += when (onlineVisibility) {
             VisibilityRule.NOBODY -> 14
@@ -117,6 +146,9 @@ data class NexagramPreferences(
         if (screenSecurityEnabled) score += 10
         if (appLockEnabled) score += 10
         if (chatPreviewsEnabled) score += 5
+        if (activeGhost.holdReadReceipts) score += 3
+        if (activeGhost.suppressTypingIndicators) score += 2
+        if (activeGhost.suppressOnlinePresence) score += 3
         return score.coerceIn(0, 100)
     }
 }

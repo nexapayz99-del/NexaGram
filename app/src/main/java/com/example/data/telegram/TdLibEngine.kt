@@ -23,6 +23,7 @@ import dev.g000sha256.tdl.dto.AuthorizationStateWaitPhoneNumber
 import dev.g000sha256.tdl.dto.AuthorizationStateWaitRegistration
 import dev.g000sha256.tdl.dto.AuthorizationStateWaitTdlibParameters
 import dev.g000sha256.tdl.dto.Chat
+import dev.g000sha256.tdl.dto.ChatActionTyping
 import dev.g000sha256.tdl.dto.ChatListMain
 import dev.g000sha256.tdl.dto.ChatNotificationSettings
 import dev.g000sha256.tdl.dto.ChatPosition
@@ -67,6 +68,7 @@ import dev.g000sha256.tdl.dto.MessageSticker
 import dev.g000sha256.tdl.dto.MessageText
 import dev.g000sha256.tdl.dto.MessageVideo
 import dev.g000sha256.tdl.dto.MessageVoiceNote
+import dev.g000sha256.tdl.dto.OptionValueBoolean
 import dev.g000sha256.tdl.dto.ReactionTypeEmoji
 import dev.g000sha256.tdl.dto.UpdateAuthorizationState
 import dev.g000sha256.tdl.dto.UpdateChatDraftMessage
@@ -161,6 +163,14 @@ class TdLibEngine(
 
     private val _isSyncingChats = MutableStateFlow(false)
     val isSyncingChats: StateFlow<Boolean> = _isSyncingChats.asStateFlow()
+
+    /**
+     * Optional callback invoked just before permanently deleted eligible messages are purged
+     * from in-memory chat history (strictly excludes secret chats, protected content, and
+     * self-destructing media).
+     */
+    @Volatile
+    var onBeforePermanentDelete: (suspend (TelegramChatItem, List<TelegramMessageItem>) -> Unit)? = null
 
     init {
         engineScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -425,18 +435,47 @@ class TdLibEngine(
         }
     }
 
+    suspend fun searchChats(query: String, limit: Int = 50): TelegramClientResult<List<TelegramChatItem>> =
+        telegramClient.searchChats(query = query, limit = limit)
+
     // --- Messaging Actions ---
 
-    suspend fun openChatAndSyncHistory(chatId: Long, limit: Int = 40): TelegramActionResult {
+    suspend fun openChatAndSyncHistory(
+        chatId: Long,
+        limit: Int = 40,
+        markAsRead: Boolean = true,
+    ): TelegramActionResult {
         val client = activeClient ?: return notReadyError()
         client.openChat(chatId)
         val res = loadChatHistory(chatId = chatId, fromMessageId = 0L, limit = limit)
-        // Mark visible messages as read honestly when chat is actively opened
-        val newestIds = _messagesByChat.value[chatId].orEmpty().take(15).map { it.messageId }.toLongArray()
-        if (newestIds.isNotEmpty()) {
-            client.viewMessages(chatId, newestIds, null, false)
+        if (markAsRead) {
+            markChatMessagesRead(chatId)
         }
         return res
+    }
+
+    suspend fun markChatMessagesRead(chatId: Long): TelegramActionResult {
+        val client = activeClient ?: return notReadyError()
+        val newestIds = _messagesByChat.value[chatId].orEmpty().take(20).map { it.messageId }.toLongArray()
+        if (newestIds.isEmpty()) return TelegramActionResult.Success
+        return when (val res = client.viewMessages(chatId, newestIds, null, false)) {
+            is TdlResult.Success -> TelegramActionResult.Success
+            is TdlResult.Failure -> mapFailure(res.code, res.message)
+        }
+    }
+
+    suspend fun sendTypingAction(chatId: Long) {
+        val client = activeClient ?: return
+        client.sendChatAction(chatId, null, "", ChatActionTyping())
+    }
+
+    suspend fun setOnlinePresenceSuppressed(suppressed: Boolean): TelegramActionResult {
+        val client = activeClient ?: return TelegramActionResult.Success
+        if (_authState.value !is TelegramAuthState.Ready) return TelegramActionResult.Success
+        return when (val res = client.setOption("online", OptionValueBoolean(!suppressed))) {
+            is TdlResult.Success -> TelegramActionResult.Success
+            is TdlResult.Failure -> mapFailure(res.code, res.message)
+        }
     }
 
     suspend fun loadChatHistory(
@@ -532,9 +571,15 @@ class TdLibEngine(
         }
     }
 
-    suspend fun forwardMessage(fromChatId: Long, toChatId: Long, messageId: Long): TelegramActionResult {
+    suspend fun forwardMessage(fromChatId: Long, toChatId: Long, messageId: Long): TelegramActionResult =
+        forwardMessages(fromChatId, toChatId, longArrayOf(messageId))
+
+    suspend fun forwardMessages(fromChatId: Long, toChatId: Long, messageIds: LongArray): TelegramActionResult {
         val client = activeClient ?: return notReadyError()
-        return when (val res = client.forwardMessages(toChatId, null, fromChatId, longArrayOf(messageId), null, false, false)) {
+        if (messageIds.isEmpty()) {
+            return TelegramActionResult.Failure(400, "NO_MESSAGES", "Select at least one message to forward.")
+        }
+        return when (val res = client.forwardMessages(toChatId, null, fromChatId, messageIds, null, false, false)) {
             is TdlResult.Success -> TelegramActionResult.Success
             is TdlResult.Failure -> mapFailure(res.code, res.message)
         }
@@ -947,7 +992,15 @@ class TdLibEngine(
 
             is UpdateDeleteMessages -> {
                 if (update.isPermanent) {
-                    removeMessagesLocally(update.chatId, update.messageIds.toSet())
+                    val deletedIdSet = update.messageIds.toSet()
+                    val chat = rawChats[update.chatId]
+                    val cached = _messagesByChat.value[update.chatId].orEmpty()
+                        .filter { it.messageId in deletedIdSet }
+                    val eligible = filterArchivableMessages(chat, cached)
+                    if (chat != null && eligible.isNotEmpty()) {
+                        onBeforePermanentDelete?.invoke(chat, eligible)
+                    }
+                    removeMessagesLocally(update.chatId, deletedIdSet)
                 }
             }
 
@@ -1539,5 +1592,24 @@ class TdLibEngine(
         val prefix = if (cleaned.startsWith("+")) cleaned.take(3) else "+${cleaned.take(2)}"
         val suffix = cleaned.takeLast(2)
         return "$prefix •••• ••$suffix"
+    }
+}
+
+/**
+ * Filters candidate messages for optional local archiving before remote deletion.
+ * Strictly rejects secret chats, protected-content chats, non-savable messages,
+ * and self-destructing media to maintain full Telegram policy compliance.
+ */
+fun filterArchivableMessages(
+    chat: TelegramChatItem?,
+    messages: List<TelegramMessageItem>,
+): List<TelegramMessageItem> {
+    if (chat == null) return emptyList()
+    if (chat.kind == TelegramChatKind.SECRET) return emptyList()
+    if (chat.hasProtectedContent) return emptyList()
+    return messages.filter { msg ->
+        msg.canBeSaved &&
+            !msg.isSelfDestructing &&
+            (msg.text.isNotBlank() || !msg.mediaBadge.isNullOrBlank())
     }
 }

@@ -102,6 +102,44 @@ class MediaManagerViewModel(
         }
     }
 
+    fun resumeTransfer(transfer: TelegramFileTransfer, onFeedback: (String) -> Unit) {
+        viewModelScope.launch {
+            when (
+                val res = tdLibEngine.downloadMediaFile(
+                    fileId = transfer.fileId,
+                    label = transfer.label,
+                    mediaKind = transfer.mediaKind,
+                    chatId = null,
+                    messageId = null,
+                )
+            ) {
+                is com.example.data.telegram.TelegramActionResult.Success ->
+                    onFeedback("Resuming ${transfer.label}…")
+                is com.example.data.telegram.TelegramActionResult.Failure ->
+                    onFeedback(res.friendlyMessage)
+            }
+        }
+    }
+
+    fun exportLocalFileToUri(
+        localPath: String,
+        destinationUri: android.net.Uri,
+        onDone: (Boolean) -> Unit,
+    ) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val ok = runCatching {
+                val src = java.io.File(localPath)
+                if (!src.exists() || !src.isFile) return@runCatching false
+                appContext.contentResolver.openOutputStream(destinationUri)?.use { out ->
+                    src.inputStream().use { input -> input.copyTo(out) }
+                } != null
+            }.getOrDefault(false)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                onDone(ok)
+            }
+        }
+    }
+
     fun deleteLocalFile(path: String, onDone: (Boolean) -> Unit) {
         viewModelScope.launch {
             val deleted = MediaHelper.deleteLocalMediaFile(appContext, path)

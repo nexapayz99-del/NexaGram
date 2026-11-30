@@ -34,6 +34,11 @@ class PreferencesRepository(private val context: Context) {
         val NAV_APPEARANCE = stringPreferencesKey("nav_appearance")
         val NOTIFICATION_SOUND = stringPreferencesKey("notification_sound")
         val PER_ACCOUNT_THEMES = stringPreferencesKey("per_account_themes")
+        val GHOST_HOLD_READ_RECEIPTS = booleanPreferencesKey("ghost_hold_read_receipts")
+        val GHOST_SUPPRESS_TYPING = booleanPreferencesKey("ghost_suppress_typing")
+        val GHOST_SUPPRESS_ONLINE = booleanPreferencesKey("ghost_suppress_online")
+        val GHOST_AUTO_ARCHIVE_DELETED = booleanPreferencesKey("ghost_auto_archive_deleted")
+        val PER_ACCOUNT_GHOST_MODES = stringPreferencesKey("per_account_ghost_modes")
         val ONLINE_VISIBILITY = stringPreferencesKey("online_visibility")
         val LAST_SEEN_VISIBILITY = stringPreferencesKey("last_seen_visibility")
         val PROFILE_PHOTO_VISIBILITY = stringPreferencesKey("profile_photo_visibility")
@@ -72,6 +77,13 @@ class PreferencesRepository(private val context: Context) {
                 navigationAppearance = prefs[Keys.NAV_APPEARANCE].toEnumOrDefault(NavigationAppearance.LABELED),
                 notificationSoundProfile = prefs[Keys.NOTIFICATION_SOUND].toEnumOrDefault(NotificationSoundProfile.ROYAL_CHIME),
                 perAccountThemeOverrides = decodePerAccountThemes(prefs[Keys.PER_ACCOUNT_THEMES]),
+                ghostMode = GhostModeConfig(
+                    holdReadReceipts = prefs[Keys.GHOST_HOLD_READ_RECEIPTS] ?: false,
+                    suppressTypingIndicators = prefs[Keys.GHOST_SUPPRESS_TYPING] ?: false,
+                    suppressOnlinePresence = prefs[Keys.GHOST_SUPPRESS_ONLINE] ?: false,
+                    autoArchiveBeforeDelete = prefs[Keys.GHOST_AUTO_ARCHIVE_DELETED] ?: false,
+                ),
+                perAccountGhostModeOverrides = decodePerAccountGhostModes(prefs[Keys.PER_ACCOUNT_GHOST_MODES]),
                 onlineVisibility = prefs[Keys.ONLINE_VISIBILITY].toEnumOrDefault(VisibilityRule.MY_CONTACTS),
                 lastSeenVisibility = prefs[Keys.LAST_SEEN_VISIBILITY].toEnumOrDefault(VisibilityRule.MY_CONTACTS),
                 profilePhotoVisibility = prefs[Keys.PROFILE_PHOTO_VISIBILITY].toEnumOrDefault(VisibilityRule.MY_CONTACTS),
@@ -133,6 +145,29 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setNotificationSoundProfile(profile: NotificationSoundProfile) {
         context.nexagramDataStore.edit { it[Keys.NOTIFICATION_SOUND] = profile.name }
+    }
+
+    suspend fun setGhostModeConfig(config: GhostModeConfig, accountSlotId: Long? = null) {
+        context.nexagramDataStore.edit { prefs ->
+            if (accountSlotId == null) {
+                prefs[Keys.GHOST_HOLD_READ_RECEIPTS] = config.holdReadReceipts
+                prefs[Keys.GHOST_SUPPRESS_TYPING] = config.suppressTypingIndicators
+                prefs[Keys.GHOST_SUPPRESS_ONLINE] = config.suppressOnlinePresence
+                prefs[Keys.GHOST_AUTO_ARCHIVE_DELETED] = config.autoArchiveBeforeDelete
+            } else {
+                val current = decodePerAccountGhostModes(prefs[Keys.PER_ACCOUNT_GHOST_MODES]).toMutableMap()
+                current[accountSlotId] = config
+                prefs[Keys.PER_ACCOUNT_GHOST_MODES] = encodePerAccountGhostModes(current)
+            }
+        }
+    }
+
+    suspend fun clearAccountGhostModeOverride(accountSlotId: Long) {
+        context.nexagramDataStore.edit { prefs ->
+            val current = decodePerAccountGhostModes(prefs[Keys.PER_ACCOUNT_GHOST_MODES]).toMutableMap()
+            current.remove(accountSlotId)
+            prefs[Keys.PER_ACCOUNT_GHOST_MODES] = encodePerAccountGhostModes(current)
+        }
     }
 
     suspend fun setOnlineVisibility(rule: VisibilityRule) {
@@ -216,6 +251,34 @@ class PreferencesRepository(private val context: Context) {
 
     private fun encodePerAccountThemes(map: Map<Long, ThemeMode>): String =
         map.entries.joinToString(";") { (slotId, mode) -> "$slotId=${mode.name}" }
+
+    private fun decodePerAccountGhostModes(raw: String?): Map<Long, GhostModeConfig> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return raw.split(";").mapNotNull { entry ->
+            val parts = entry.split("=")
+            if (parts.size != 2) return@mapNotNull null
+            val slotId = parts[0].toLongOrNull() ?: return@mapNotNull null
+            val bits = parts[1].split(",")
+            if (bits.size != 4) return@mapNotNull null
+            slotId to GhostModeConfig(
+                holdReadReceipts = bits[0] == "1",
+                suppressTypingIndicators = bits[1] == "1",
+                suppressOnlinePresence = bits[2] == "1",
+                autoArchiveBeforeDelete = bits[3] == "1",
+            )
+        }.toMap()
+    }
+
+    private fun encodePerAccountGhostModes(map: Map<Long, GhostModeConfig>): String =
+        map.entries.joinToString(";") { (slotId, cfg) ->
+            val flags = listOf(
+                if (cfg.holdReadReceipts) "1" else "0",
+                if (cfg.suppressTypingIndicators) "1" else "0",
+                if (cfg.suppressOnlinePresence) "1" else "0",
+                if (cfg.autoArchiveBeforeDelete) "1" else "0",
+            ).joinToString(",")
+            "$slotId=$flags"
+        }
 
     private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T {
         if (this.isNullOrBlank()) return default

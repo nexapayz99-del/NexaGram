@@ -1,5 +1,7 @@
 package com.example.ui.screens.media
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,8 +27,10 @@ import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
@@ -90,6 +94,24 @@ fun MediaManagerScreen(
 
     var viewingImage by remember { mutableStateOf<LocalMediaRecord?>(null) }
     var viewingVideo by remember { mutableStateOf<LocalMediaRecord?>(null) }
+    var pendingExportRecord by remember { mutableStateOf<LocalMediaRecord?>(null) }
+
+    val exportFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*"),
+    ) { uri ->
+        val record = pendingExportRecord
+        pendingExportRecord = null
+        if (uri != null && record != null) {
+            viewModel.exportLocalFileToUri(record.path, uri) { ok ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (ok) "Saved ${record.name} via Android Storage Access Framework."
+                        else "Unable to save copy of ${record.name}."
+                    )
+                }
+            }
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -241,6 +263,21 @@ fun MediaManagerScreen(
                                         }
                                     } else if (transfer.isCompleted) {
                                         StatusPill(label = "Saved", dotColor = ext.verified)
+                                    } else {
+                                        IconButton(
+                                            onClick = {
+                                                viewModel.resumeTransfer(transfer) { feedback ->
+                                                    scope.launch { snackbarHostState.showSnackbar(feedback) }
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("media_resume_transfer_${transfer.fileId}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Download,
+                                                contentDescription = "Resume download",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
                                     }
                                 }
                                 if (transfer.isDownloadingActive) {
@@ -334,6 +371,10 @@ fun MediaManagerScreen(
                                     }
                                 }
                             },
+                            onExportCopy = {
+                                pendingExportRecord = record
+                                exportFileLauncher.launch(record.name)
+                            },
                             onDelete = {
                                 viewModel.deleteLocalFile(record.path) { removed ->
                                     scope.launch {
@@ -371,6 +412,7 @@ fun MediaManagerScreen(
 private fun LocalMediaItemCard(
     record: LocalMediaRecord,
     onOpen: () -> Unit,
+    onExportCopy: () -> Unit,
     onDelete: () -> Unit,
 ) {
     NexagramCard(
@@ -418,6 +460,13 @@ private fun LocalMediaItemCard(
                         text = "${record.category} · ${formatByteSize(record.sizeBytes)}",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = onExportCopy) {
+                    Icon(
+                        imageVector = Icons.Filled.SaveAlt,
+                        contentDescription = "Save copy via SAF",
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 }
                 IconButton(onClick = onDelete) {

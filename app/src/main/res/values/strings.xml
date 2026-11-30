@@ -92,4 +92,29 @@
     <string name="cd_password_navigate_back">Navigate back from password verification</string>
     <string name="cd_password_show">Show password</string>
     <string name="cd_password_hide">Hide password</string>
+
+    <!-- Active Chat List Screen -->
+    <string name="chat_list_title">Active Chats</string>
+    <string name="chat_list_search_placeholder">Search chats by name…</string>
+    <string name="chat_list_searching">Searching chats via TDLib…</string>
+    <string name="chat_list_search_results_single">1 matching chat</string>
+    <string name="chat_list_search_results_plural">%1$d matching chats</string>
+    <string name="chat_list_retry">Retry</string>
+    <string name="chat_list_syncing">Syncing active Telegram chats…</string>
+    <string name="chat_list_signed_out_pill">Live TDLib Session Required</string>
+    <string name="chat_list_sign_in_heading">Connect Your Telegram Account</string>
+    <string name="chat_list_sign_in_body">Sign in via official Telegram TDLib to load your real private chats, groups, channels, and latest message previews.</string>
+    <string name="chat_list_sign_in_button">Sign In to Telegram</string>
+    <string name="chat_list_empty_title">No Active Conversations</string>
+    <string name="chat_list_empty_body">Your Telegram private chats, groups, and channels will appear here as soon as messages sync.</string>
+    <string name="chat_list_no_matches_title">No Matching Chats</string>
+    <string name="chat_list_no_matches_body">No Telegram chats matched your search or active filter.</string>
+    <string name="chat_list_clear_filters">Clear Search &amp; Filters</string>
+    <string name="chat_list_refresh_action">Refresh Chats</string>
+    <string name="cd_chat_list_search">Search chats by name</string>
+    <string name="cd_chat_list_clear_search">Clear search query</string>
+    <string name="cd_chat_list_refresh">Refresh active chats</string>
+    <string name="cd_chat_list_logout">Sign out of Telegram</string>
+    <string name="cd_chat_muted">Muted conversation</string>
+    <string name="cd_chat_pinned">Pinned conversation</string>
 </resources>

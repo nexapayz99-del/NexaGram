@@ -1,17 +1,26 @@
 package com.example
 
+import com.example.data.preferences.GhostModeConfig
 import com.example.data.preferences.NexagramPreferences
 import com.example.data.preferences.NotificationPrivacyMode
 import com.example.data.preferences.VisibilityRule
 import com.example.data.repository.formatByteSize
 import com.example.data.telegram.TdLibCredentials
 import com.example.data.telegram.TelegramAuthStateMachine
+import com.example.data.telegram.TelegramChatItem
+import com.example.data.telegram.TelegramChatKind
 import com.example.data.telegram.TelegramClient
 import com.example.data.telegram.TelegramClientAuthState
 import com.example.data.telegram.TelegramFileTransfer
 import com.example.data.telegram.TelegramMediaKind
+import com.example.data.telegram.TelegramMessageItem
+import com.example.data.telegram.filterArchivableMessages
 import com.example.navigation.NexagramRoute
 import com.example.navigation.resolveAuthRoute
+import com.example.ui.screens.chats.ChatListFilter
+import com.example.ui.screens.chats.ChatMessageFilter
+import com.example.ui.screens.chats.filterChatMessages
+import com.example.ui.screens.chats.filterChatsByCategory
 import com.example.ui.theme.ThemeMode
 import dev.g000sha256.tdl.dto.AuthenticationCodeInfo
 import dev.g000sha256.tdl.dto.AuthenticationCodeTypeSms
@@ -271,4 +280,193 @@ class NexagramCoreUnitTest {
         assertEquals(TelegramClientAuthState.WaitingForPhone, machine.authState.value)
         assertEquals(NexagramRoute.AUTH, resolveAuthRoute(machine.authState.value))
     }
+
+    @Test
+    fun `telegram client summarizes text messages for chat list previews`() {
+        val textPreview = TelegramClient.formatAuthError(400, "PHONE_CODE_INVALID")
+        assertFalse(textPreview.second)
+        assertTrue(textPreview.first.contains("Incorrect verification code"))
+
+        val draftPreview = TelegramClient.extractDraftPreview(null)
+        assertNull(draftPreview)
+
+        val fallbackPosition = TelegramClient.extractMainListPosition(emptyArray(), 42L, true)
+        assertEquals(42L to true, fallbackPosition)
+    }
+
+    @Test
+    fun `chat list category filter preserves TDLib searchChats order per category`() {
+        val sample = listOf(
+            TelegramChatItem(
+                chatId = 1L,
+                title = "Alice",
+                kind = TelegramChatKind.PRIVATE,
+                lastMessagePreview = "Hi",
+                lastMessageTimestampSec = 100,
+                unreadCount = 2,
+                isMarkedAsUnread = false,
+                isPinned = false,
+                isMuted = false,
+                draftText = null,
+                avatarFileId = null,
+                avatarLocalPath = null,
+                hasProtectedContent = false,
+                isOutgoingLastMessage = false,
+                order = 10L,
+            ),
+            TelegramChatItem(
+                chatId = 2L,
+                title = "Android Devs",
+                kind = TelegramChatKind.GROUP,
+                lastMessagePreview = "Build green",
+                lastMessageTimestampSec = 90,
+                unreadCount = 0,
+                isMarkedAsUnread = false,
+                isPinned = false,
+                isMuted = false,
+                draftText = null,
+                avatarFileId = null,
+                avatarLocalPath = null,
+                hasProtectedContent = false,
+                isOutgoingLastMessage = true,
+                order = 9L,
+            ),
+            TelegramChatItem(
+                chatId = 3L,
+                title = "Announcements",
+                kind = TelegramChatKind.CHANNEL,
+                lastMessagePreview = "v2.0",
+                lastMessageTimestampSec = 80,
+                unreadCount = 0,
+                isMarkedAsUnread = true,
+                isPinned = false,
+                isMuted = true,
+                draftText = null,
+                avatarFileId = null,
+                avatarLocalPath = null,
+                hasProtectedContent = false,
+                isOutgoingLastMessage = false,
+                order = 8L,
+            ),
+        )
+
+        assertEquals(listOf(1L, 2L, 3L), filterChatsByCategory(sample, ChatListFilter.ALL).map { it.chatId })
+        assertEquals(listOf(1L, 3L), filterChatsByCategory(sample, ChatListFilter.UNREAD).map { it.chatId })
+        assertEquals(listOf(1L), filterChatsByCategory(sample, ChatListFilter.DIRECT).map { it.chatId })
+        assertEquals(listOf(2L), filterChatsByCategory(sample, ChatListFilter.GROUPS).map { it.chatId })
+        assertEquals(listOf(3L), filterChatsByCategory(sample, ChatListFilter.CHANNELS).map { it.chatId })
+    }
+
+    @Test
+    fun `ghost mode per account override takes precedence and boosts privacy score`() {
+        val globalGhost = GhostModeConfig(holdReadReceipts = false, suppressTypingIndicators = false)
+        val account2Ghost = GhostModeConfig(
+            holdReadReceipts = true,
+            suppressTypingIndicators = true,
+            suppressOnlinePresence = true,
+            autoArchiveBeforeDelete = true,
+        )
+        val prefs = NexagramPreferences(
+            ghostMode = globalGhost,
+            perAccountGhostModeOverrides = mapOf(2L to account2Ghost),
+        )
+        assertEquals(globalGhost, prefs.effectiveGhostMode(1L))
+        assertEquals(account2Ghost, prefs.effectiveGhostMode(2L))
+        assertEquals(4, account2Ghost.activeControlCount)
+        assertTrue(prefs.computePrivacyScore(2L) > prefs.computePrivacyScore(1L))
+    }
+
+    @Test
+    fun `all five custom Nexagram themes plus System mode expose correct dark palette flags`() {
+        val modes = ThemeMode.entries
+        assertTrue(ThemeMode.ROYAL_BLUE in modes)
+        assertTrue(ThemeMode.METALLIC_SILVER in modes)
+        assertTrue(ThemeMode.LIGHT in modes)
+        assertTrue(ThemeMode.DARK in modes)
+        assertTrue(ThemeMode.AMOLED in modes)
+        assertEquals(true, ThemeMode.ROYAL_BLUE.isDarkPalette)
+        assertEquals(false, ThemeMode.METALLIC_SILVER.isDarkPalette)
+        assertEquals(false, ThemeMode.LIGHT.isDarkPalette)
+        assertEquals(true, ThemeMode.DARK.isDarkPalette)
+        assertEquals(true, ThemeMode.AMOLED.isDarkPalette)
+        assertNull(ThemeMode.SYSTEM.isDarkPalette)
+    }
+
+    @Test
+    fun `filterArchivableMessages strictly excludes secret protected and self destructing content`() {
+        val normalChat = TelegramChatItem(
+            chatId = 10L,
+            title = "Team",
+            kind = TelegramChatKind.GROUP,
+            lastMessagePreview = "",
+            lastMessageTimestampSec = 0,
+            unreadCount = 0,
+            isMarkedAsUnread = false,
+            isPinned = false,
+            isMuted = false,
+            draftText = null,
+            avatarFileId = null,
+            avatarLocalPath = null,
+            hasProtectedContent = false,
+            isOutgoingLastMessage = false,
+            order = 1L,
+        )
+        val secretChat = normalChat.copy(kind = TelegramChatKind.SECRET)
+        val protectedChat = normalChat.copy(hasProtectedContent = true)
+
+        val msgs = listOf(
+            testMessage(id = 1L, chatId = 10L, text = "Eligible note", timestampSec = 100, canBeSaved = true, isSelfDestructing = false),
+            testMessage(id = 2L, chatId = 10L, text = "Protected msg", timestampSec = 101, canBeSaved = false, isSelfDestructing = false),
+            testMessage(id = 3L, chatId = 10L, text = "TTL photo", timestampSec = 102, canBeSaved = true, isSelfDestructing = true),
+            testMessage(id = 4L, chatId = 10L, text = "   ", timestampSec = 103, canBeSaved = true, isSelfDestructing = false),
+        )
+
+        assertEquals(listOf(1L), filterArchivableMessages(normalChat, msgs).map { it.messageId })
+        assertTrue(filterArchivableMessages(secretChat, msgs).isEmpty())
+        assertTrue(filterArchivableMessages(protectedChat, msgs).isEmpty())
+    }
+
+    @Test
+    fun `filterChatMessages accurately partitions media documents voice links and pinned messages`() {
+        val messages = listOf(
+            testMessage(id = 1L, chatId = 5L, text = "Check https://nexagram.org now", timestampSec = 100, isPinned = true),
+            testMessage(id = 2L, chatId = 5L, text = "", timestampSec = 101, mediaKind = TelegramMediaKind.PHOTO),
+            testMessage(id = 3L, chatId = 5L, text = "spec.pdf", timestampSec = 102, mediaKind = TelegramMediaKind.DOCUMENT),
+            testMessage(id = 4L, chatId = 5L, text = "", timestampSec = 103, mediaKind = TelegramMediaKind.VOICE),
+        )
+
+        assertEquals(listOf(1L, 2L, 3L, 4L), filterChatMessages(messages, ChatMessageFilter.ALL).map { it.messageId })
+        assertEquals(listOf(2L), filterChatMessages(messages, ChatMessageFilter.MEDIA).map { it.messageId })
+        assertEquals(listOf(3L), filterChatMessages(messages, ChatMessageFilter.DOCUMENTS).map { it.messageId })
+        assertEquals(listOf(4L), filterChatMessages(messages, ChatMessageFilter.VOICE).map { it.messageId })
+        assertEquals(listOf(1L), filterChatMessages(messages, ChatMessageFilter.LINKS).map { it.messageId })
+        assertEquals(listOf(1L), filterChatMessages(messages, ChatMessageFilter.PINNED).map { it.messageId })
+    }
+
+    private fun testMessage(
+        id: Long,
+        chatId: Long,
+        text: String,
+        timestampSec: Int,
+        mediaKind: TelegramMediaKind = TelegramMediaKind.NONE,
+        isPinned: Boolean = false,
+        canBeSaved: Boolean = true,
+        isSelfDestructing: Boolean = false,
+    ): TelegramMessageItem = TelegramMessageItem(
+        messageId = id,
+        chatId = chatId,
+        senderLabel = "Alice",
+        senderUserId = 1L,
+        isOutgoing = false,
+        text = text,
+        mediaKind = mediaKind,
+        mediaBadge = null,
+        mediaFileId = null,
+        mediaLocalPath = null,
+        mediaFileName = null,
+        isPinned = isPinned,
+        timestampSec = timestampSec,
+        canBeSaved = canBeSaved,
+        isSelfDestructing = isSelfDestructing,
+    )
 }

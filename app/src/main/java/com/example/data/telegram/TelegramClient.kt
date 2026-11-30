@@ -22,7 +22,26 @@ import dev.g000sha256.tdl.dto.AuthorizationStateWaitPassword
 import dev.g000sha256.tdl.dto.AuthorizationStateWaitPhoneNumber
 import dev.g000sha256.tdl.dto.AuthorizationStateWaitRegistration
 import dev.g000sha256.tdl.dto.AuthorizationStateWaitTdlibParameters
+import dev.g000sha256.tdl.dto.Chat
+import dev.g000sha256.tdl.dto.ChatListMain
+import dev.g000sha256.tdl.dto.ChatPosition
+import dev.g000sha256.tdl.dto.ChatTypeBasicGroup
+import dev.g000sha256.tdl.dto.ChatTypePrivate
+import dev.g000sha256.tdl.dto.ChatTypeSecret
+import dev.g000sha256.tdl.dto.ChatTypeSupergroup
 import dev.g000sha256.tdl.dto.ConnectionState
+import dev.g000sha256.tdl.dto.DraftMessage
+import dev.g000sha256.tdl.dto.DraftMessageContentText
+import dev.g000sha256.tdl.dto.File as TdFile
+import dev.g000sha256.tdl.dto.Message
+import dev.g000sha256.tdl.dto.MessageAnimation
+import dev.g000sha256.tdl.dto.MessageAudio
+import dev.g000sha256.tdl.dto.MessageDocument
+import dev.g000sha256.tdl.dto.MessagePhoto
+import dev.g000sha256.tdl.dto.MessageSticker
+import dev.g000sha256.tdl.dto.MessageText
+import dev.g000sha256.tdl.dto.MessageVideo
+import dev.g000sha256.tdl.dto.MessageVoiceNote
 import dev.g000sha256.tdl.dto.Ok
 import dev.g000sha256.tdl.dto.PhoneNumberAuthenticationSettings
 import dev.g000sha256.tdl.dto.ResendCodeReasonUserRequest
@@ -510,6 +529,77 @@ class TelegramClient private constructor(
         return tdl.getMe().toClientResult()
     }
 
+    // --- Active Chat Fetching & File Download Dispatchers ---
+
+    /**
+     * Fetches the active main-list Telegram conversations using official TDLib `loadChats`,
+     * `getChats`, and `getChat` calls, returning sorted [TelegramChatItem] summaries with
+     * chat titles, latest message previews, unread counts, and avatar metadata.
+     */
+    suspend fun getActiveChats(limit: Int = 60): TelegramClientResult<List<TelegramChatItem>> {
+        val tdl = activeTdlClient ?: return clientNotReadyFailure()
+        val safeLimit = limit.coerceIn(1, 200)
+        // Trigger server sync for the main chat list (404 simply indicates all chats are already loaded)
+        tdl.loadChats(ChatListMain(), safeLimit)
+        return when (val chatsResult = tdl.getChats(ChatListMain(), safeLimit).toClientResult()) {
+            is TelegramClientResult.Failure -> chatsResult
+            is TelegramClientResult.Success -> {
+                val items = buildList {
+                    for (chatId in chatsResult.value.chatIds) {
+                        val chatRes = tdl.getChat(chatId)
+                        if (chatRes is TdlResult.Success) {
+                            add(mapChatToItem(chatRes.result))
+                        }
+                    }
+                }.sortedWith(
+                    compareByDescending<TelegramChatItem> { it.order }
+                        .thenByDescending { it.lastMessageTimestampSec }
+                        .thenBy { it.chatId }
+                )
+                TelegramClientResult.Success(items)
+            }
+        }
+    }
+
+    /**
+     * Searches known Telegram chats by name or username using official TDLib `searchChats`,
+     * resolving full [TelegramChatItem] metadata via `getChat` while preserving TDLib's
+     * main chat list ordering.
+     */
+    suspend fun searchChats(
+        query: String,
+        limit: Int = 50,
+    ): TelegramClientResult<List<TelegramChatItem>> {
+        val tdl = activeTdlClient ?: return clientNotReadyFailure()
+        val safeLimit = limit.coerceIn(1, 200)
+        return when (val searchResult = tdl.searchChats(query.trim(), null, safeLimit).toClientResult()) {
+            is TelegramClientResult.Failure -> searchResult
+            is TelegramClientResult.Success -> {
+                val items = buildList {
+                    for (chatId in searchResult.value.chatIds) {
+                        val chatRes = tdl.getChat(chatId)
+                        if (chatRes is TdlResult.Success) {
+                            add(mapChatToItem(chatRes.result))
+                        }
+                    }
+                }
+                TelegramClientResult.Success(items)
+            }
+        }
+    }
+
+    /** Downloads a TDLib file (e.g., chat profile avatar) asynchronously into app-private storage. */
+    suspend fun downloadFile(fileId: Int, priority: Int = 2): TelegramClientResult<TdFile> {
+        val tdl = activeTdlClient ?: return clientNotReadyFailure()
+        return tdl.downloadFile(
+            fileId = fileId,
+            priority = priority.coerceIn(1, 32),
+            offset = 0L,
+            limit = 0L,
+            synchronous = false,
+        ).toClientResult()
+    }
+
     // --- Isolated Slot Storage Helpers ---
 
     fun resolveSlotDirectory(slotId: Long, leaf: String): File {
@@ -662,6 +752,91 @@ class TelegramClient private constructor(
                 else -> rawMessage.ifBlank { "Telegram returned error code $code." }
             }
             return friendly to isExpired
+        }
+
+        /**
+         * Maps an official TDLib [Chat] DTO into a UI-ready [TelegramChatItem],
+         * preserving chat title, type, latest message preview, unread count, and draft text.
+         */
+        fun mapChatToItem(chat: Chat): TelegramChatItem {
+            val kind = when (val type = chat.type) {
+                is ChatTypePrivate -> TelegramChatKind.PRIVATE
+                is ChatTypeSecret -> TelegramChatKind.SECRET
+                is ChatTypeBasicGroup -> TelegramChatKind.GROUP
+                is ChatTypeSupergroup -> if (type.isChannel) TelegramChatKind.CHANNEL else TelegramChatKind.GROUP
+            }
+            val (order, pinned) = extractMainListPosition(chat.positions, 0L, false)
+            val photoFile = chat.photo?.small
+            val localAvatarPath = validDownloadedPath(photoFile)
+            val lastMsg = chat.lastMessage
+
+            return TelegramChatItem(
+                chatId = chat.id,
+                title = chat.title.ifBlank { "Untitled Chat" },
+                kind = kind,
+                lastMessagePreview = lastMsg?.let(::summarizeMessage) ?: "No messages yet",
+                lastMessageTimestampSec = lastMsg?.date ?: 0,
+                unreadCount = chat.unreadCount,
+                isPinned = pinned,
+                isMuted = chat.notificationSettings.muteFor > 0,
+                draftText = extractDraftPreview(chat.draftMessage),
+                order = order,
+                avatarFileId = photoFile?.id,
+                avatarLocalPath = localAvatarPath,
+                hasProtectedContent = chat.hasProtectedContent,
+                isMarkedAsUnread = chat.isMarkedAsUnread,
+                isOutgoingLastMessage = lastMsg?.isOutgoing ?: false,
+                lastReadInboxMessageId = chat.lastReadInboxMessageId,
+                lastReadOutboxMessageId = chat.lastReadOutboxMessageId,
+                activeGroupCallId = chat.videoChat.groupCallId,
+            )
+        }
+
+        fun extractMainListPosition(
+            positions: Array<ChatPosition>,
+            fallbackOrder: Long,
+            fallbackPinned: Boolean,
+        ): Pair<Long, Boolean> {
+            val main = positions.firstOrNull { it.list is ChatListMain }
+            return if (main != null) main.order to main.isPinned else fallbackOrder to fallbackPinned
+        }
+
+        fun extractDraftPreview(draft: DraftMessage?): String? {
+            val textContent = draft?.content as? DraftMessageContentText ?: return null
+            return textContent.text.text.takeIf { it.isNotBlank() }
+        }
+
+        fun validDownloadedPath(file: TdFile?): String? {
+            val local = file?.local ?: return null
+            return if (local.isDownloadingCompleted && local.path.isNotBlank() && File(local.path).exists()) {
+                local.path
+            } else {
+                null
+            }
+        }
+
+        fun summarizeMessage(message: Message): String = when (val content = message.content) {
+            is MessageText -> content.text.text.ifBlank { "Message" }
+            is MessagePhoto -> formatMediaPreview("Photo", content.caption.text)
+            is MessageVideo -> formatMediaPreview("Video", content.caption.text, content.video.fileName)
+            is MessageDocument -> formatMediaPreview("Document", content.caption.text, content.document.fileName)
+            is MessageVoiceNote -> formatMediaPreview("Voice (${content.voiceNote.duration}s)", content.caption.text)
+            is MessageAudio -> {
+                val title = listOf(content.audio.performer, content.audio.title)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" — ")
+                    .ifBlank { content.audio.fileName }
+                formatMediaPreview("Audio", content.caption.text, title)
+            }
+            is MessageSticker -> listOf("Sticker", content.sticker.emoji).filter { it.isNotBlank() }.joinToString(" ")
+            is MessageAnimation -> formatMediaPreview("GIF", content.caption.text)
+            else -> content::class.simpleName?.removePrefix("Message")?.ifBlank { "Message" } ?: "Message"
+        }
+
+        private fun formatMediaPreview(badge: String, caption: String, fileName: String = ""): String = when {
+            caption.isNotBlank() -> "$badge · $caption"
+            fileName.isNotBlank() -> "$badge · $fileName"
+            else -> badge
         }
     }
 }
