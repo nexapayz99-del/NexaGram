@@ -35,6 +35,10 @@ class PreferencesRepository(private val context: Context) {
         val NOTIFICATION_SOUND = stringPreferencesKey("notification_sound")
         val PER_ACCOUNT_THEMES = stringPreferencesKey("per_account_themes")
         val GHOST_HOLD_READ_RECEIPTS = booleanPreferencesKey("ghost_hold_read_receipts")
+        val GHOST_HOLD_PRIVATE_READS = booleanPreferencesKey("ghost_hold_private_reads")
+        val GHOST_HOLD_GROUP_READS = booleanPreferencesKey("ghost_hold_group_reads")
+        val GHOST_HOLD_CHANNEL_READS = booleanPreferencesKey("ghost_hold_channel_reads")
+        val GHOST_MARK_READ_AFTER_SEND = booleanPreferencesKey("ghost_mark_read_after_send")
         val GHOST_SUPPRESS_TYPING = booleanPreferencesKey("ghost_suppress_typing")
         val GHOST_SUPPRESS_ONLINE = booleanPreferencesKey("ghost_suppress_online")
         val GHOST_AUTO_ARCHIVE_DELETED = booleanPreferencesKey("ghost_auto_archive_deleted")
@@ -79,6 +83,10 @@ class PreferencesRepository(private val context: Context) {
                 perAccountThemeOverrides = decodePerAccountThemes(prefs[Keys.PER_ACCOUNT_THEMES]),
                 ghostMode = GhostModeConfig(
                     holdReadReceipts = prefs[Keys.GHOST_HOLD_READ_RECEIPTS] ?: false,
+                    holdPrivateReadReceipts = prefs[Keys.GHOST_HOLD_PRIVATE_READS] ?: true,
+                    holdGroupReadReceipts = prefs[Keys.GHOST_HOLD_GROUP_READS] ?: true,
+                    holdChannelReadReceipts = prefs[Keys.GHOST_HOLD_CHANNEL_READS] ?: true,
+                    markReadAfterSend = prefs[Keys.GHOST_MARK_READ_AFTER_SEND] ?: false,
                     suppressTypingIndicators = prefs[Keys.GHOST_SUPPRESS_TYPING] ?: false,
                     suppressOnlinePresence = prefs[Keys.GHOST_SUPPRESS_ONLINE] ?: false,
                     autoArchiveBeforeDelete = prefs[Keys.GHOST_AUTO_ARCHIVE_DELETED] ?: false,
@@ -151,6 +159,10 @@ class PreferencesRepository(private val context: Context) {
         context.nexagramDataStore.edit { prefs ->
             if (accountSlotId == null) {
                 prefs[Keys.GHOST_HOLD_READ_RECEIPTS] = config.holdReadReceipts
+                prefs[Keys.GHOST_HOLD_PRIVATE_READS] = config.holdPrivateReadReceipts
+                prefs[Keys.GHOST_HOLD_GROUP_READS] = config.holdGroupReadReceipts
+                prefs[Keys.GHOST_HOLD_CHANNEL_READS] = config.holdChannelReadReceipts
+                prefs[Keys.GHOST_MARK_READ_AFTER_SEND] = config.markReadAfterSend
                 prefs[Keys.GHOST_SUPPRESS_TYPING] = config.suppressTypingIndicators
                 prefs[Keys.GHOST_SUPPRESS_ONLINE] = config.suppressOnlinePresence
                 prefs[Keys.GHOST_AUTO_ARCHIVE_DELETED] = config.autoArchiveBeforeDelete
@@ -259,12 +271,16 @@ class PreferencesRepository(private val context: Context) {
             if (parts.size != 2) return@mapNotNull null
             val slotId = parts[0].toLongOrNull() ?: return@mapNotNull null
             val bits = parts[1].split(",")
-            if (bits.size != 4) return@mapNotNull null
+            if (bits.size < 4) return@mapNotNull null
             slotId to GhostModeConfig(
                 holdReadReceipts = bits[0] == "1",
                 suppressTypingIndicators = bits[1] == "1",
                 suppressOnlinePresence = bits[2] == "1",
                 autoArchiveBeforeDelete = bits[3] == "1",
+                holdPrivateReadReceipts = bits.getOrNull(4)?.let { it == "1" } ?: true,
+                holdGroupReadReceipts = bits.getOrNull(5)?.let { it == "1" } ?: true,
+                holdChannelReadReceipts = bits.getOrNull(6)?.let { it == "1" } ?: true,
+                markReadAfterSend = bits.getOrNull(7)?.let { it == "1" } ?: false,
             )
         }.toMap()
     }
@@ -276,6 +292,10 @@ class PreferencesRepository(private val context: Context) {
                 if (cfg.suppressTypingIndicators) "1" else "0",
                 if (cfg.suppressOnlinePresence) "1" else "0",
                 if (cfg.autoArchiveBeforeDelete) "1" else "0",
+                if (cfg.holdPrivateReadReceipts) "1" else "0",
+                if (cfg.holdGroupReadReceipts) "1" else "0",
+                if (cfg.holdChannelReadReceipts) "1" else "0",
+                if (cfg.markReadAfterSend) "1" else "0",
             ).joinToString(",")
             "$slotId=$flags"
         }

@@ -46,6 +46,8 @@ import androidx.compose.material.icons.filled.RemoveRedEye
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
@@ -201,6 +203,28 @@ fun ChatsScreen(
                 },
                 actions = {
                     IconButton(
+                        onClick = {
+                            viewModel.toggleQuickGhostMode { feedback ->
+                                scope.launch { snackbarHostState.showSnackbar(feedback) }
+                            }
+                        },
+                        modifier = Modifier.testTag("chats_ghost_quick_toggle"),
+                    ) {
+                        Icon(
+                            imageVector = if (uiState.isGhostModeActive) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = if (uiState.isGhostModeActive) {
+                                "Disable Ghost Mode (${uiState.activeGhostControlCount} controls active)"
+                            } else {
+                                "Enable Ghost Mode"
+                            },
+                            tint = if (uiState.isGhostModeActive) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                    IconButton(
                         onClick = { viewModel.toggleSearch(!uiState.isSearchActive) },
                         modifier = Modifier.testTag("chats_search_button"),
                     ) {
@@ -274,11 +298,15 @@ fun ChatsScreen(
                 ) {
                     items(uiState.folders, key = { it.id }) { folder ->
                         val selected = folder.id == uiState.activeFolder?.id
+                        val unread = if (uiState.isAuthorized) uiState.unreadCountForFolder(folder) else 0
                         FilterChip(
                             selected = selected,
                             onClick = { viewModel.selectFolder(folder.id) },
                             label = {
-                                Text(text = folder.name, style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = if (unread > 0) "${folder.name} ($unread)" else folder.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,

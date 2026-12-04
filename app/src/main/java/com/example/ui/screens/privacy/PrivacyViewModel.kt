@@ -76,17 +76,32 @@ class PrivacyViewModel(
 
     fun toggleAllGhostMode(enabled: Boolean) {
         updateGhostConfig {
-            GhostModeConfig(
+            it.copy(
                 holdReadReceipts = enabled,
                 suppressTypingIndicators = enabled,
                 suppressOnlinePresence = enabled,
-                autoArchiveBeforeDelete = it.autoArchiveBeforeDelete,
             )
         }
     }
 
     fun setHoldReadReceipts(enabled: Boolean) {
         updateGhostConfig { it.copy(holdReadReceipts = enabled) }
+    }
+
+    fun setHoldPrivateReadReceipts(enabled: Boolean) {
+        updateGhostConfig { it.copy(holdPrivateReadReceipts = enabled) }
+    }
+
+    fun setHoldGroupReadReceipts(enabled: Boolean) {
+        updateGhostConfig { it.copy(holdGroupReadReceipts = enabled) }
+    }
+
+    fun setHoldChannelReadReceipts(enabled: Boolean) {
+        updateGhostConfig { it.copy(holdChannelReadReceipts = enabled) }
+    }
+
+    fun setMarkReadAfterSend(enabled: Boolean) {
+        updateGhostConfig { it.copy(markReadAfterSend = enabled) }
     }
 
     fun setSuppressTypingIndicators(enabled: Boolean) {

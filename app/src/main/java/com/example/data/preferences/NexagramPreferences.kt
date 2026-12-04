@@ -60,6 +60,10 @@ enum class MicAppearanceStyle(val label: String) {
  */
 data class GhostModeConfig(
     val holdReadReceipts: Boolean = false,
+    val holdPrivateReadReceipts: Boolean = true,
+    val holdGroupReadReceipts: Boolean = true,
+    val holdChannelReadReceipts: Boolean = true,
+    val markReadAfterSend: Boolean = false,
     val suppressTypingIndicators: Boolean = false,
     val suppressOnlinePresence: Boolean = false,
     val autoArchiveBeforeDelete: Boolean = false,
@@ -74,6 +78,20 @@ data class GhostModeConfig(
             suppressOnlinePresence,
             autoArchiveBeforeDelete,
         ).count { it }
+
+    val isAnyActive: Boolean
+        get() = holdReadReceipts || suppressTypingIndicators || suppressOnlinePresence
+
+    fun shouldHoldReadReceiptsFor(chatKind: com.example.data.telegram.TelegramChatKind?): Boolean {
+        if (!holdReadReceipts) return false
+        return when (chatKind) {
+            com.example.data.telegram.TelegramChatKind.PRIVATE,
+            com.example.data.telegram.TelegramChatKind.SECRET -> holdPrivateReadReceipts
+            com.example.data.telegram.TelegramChatKind.GROUP -> holdGroupReadReceipts
+            com.example.data.telegram.TelegramChatKind.CHANNEL -> holdChannelReadReceipts
+            null -> holdPrivateReadReceipts || holdGroupReadReceipts || holdChannelReadReceipts
+        }
+    }
 }
 
 data class NexagramPreferences(

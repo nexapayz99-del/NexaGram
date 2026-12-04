@@ -2,7 +2,7 @@
     <string name="app_name">Nexagram</string>
     <string name="brand_wordmark">NEXAGRAM</string>
     <string name="brand_tagline">Your Telegram, Your Rules.</string>
-    <string name="phase_badge">Phase 1 · Core Foundation</string>
+    <string name="phase_badge">NEXAGRAM · TDLib 1.8 Engine</string>
 
     <!-- Navigation -->
     <string name="nav_chats">Chats</string>
@@ -23,12 +23,12 @@
     <string name="cd_clear_cache">Clear local cache</string>
 
     <!-- Chats Screen -->
-    <string name="chats_tdlib_banner_title">Telegram Engine Pending (Phase 2)</string>
-    <string name="chats_tdlib_banner_body">TDLib native binaries and Telegram API credentials are not linked in Phase 1. Nexagram will never simulate a live Telegram connection.</string>
-    <string name="chats_readiness_button">SDK &amp; Readiness</string>
+    <string name="chats_tdlib_banner_title">Connect Your Telegram Account</string>
+    <string name="chats_tdlib_banner_body">Sign in via official TDLib 1.8 over MTProto with Android Keystore encrypted sessions. Nexagram never simulates chats or accounts.</string>
+    <string name="chats_readiness_button">TDLib Status</string>
     <string name="chats_folders_button">Manage Folders</string>
     <string name="chats_empty_title">No Telegram Chats Connected</string>
-    <string name="chats_empty_subtitle">Your private chats, groups, and channels for “%1$s” will appear here after TDLib authentication is integrated in Phase 2.</string>
+    <string name="chats_empty_subtitle">Your private chats, groups, and channels for “%1$s” will appear here after signing in with your Telegram account.</string>
     <string name="chats_quick_vault">Open Message Vault</string>
     <string name="chats_quick_privacy">Configure Privacy Rules</string>
 
@@ -45,7 +45,7 @@
     <string name="privacy_title">Privacy Suite</string>
     <string name="privacy_score_label">Local Privacy Posture</string>
     <string name="privacy_active_section">Active On-Device Controls</string>
-    <string name="privacy_telegram_section">Telegram Account Rules (Staged for TDLib)</string>
+    <string name="privacy_telegram_section">Official Telegram Account Rules</string>
     <string name="privacy_voice_section">Voice Chat Transparency</string>
     <string name="privacy_screen_security_title">Screen Security (FLAG_SECURE)</string>
     <string name="privacy_screen_security_desc">Block screenshots and hide Nexagram content in the recent apps switcher immediately.</string>

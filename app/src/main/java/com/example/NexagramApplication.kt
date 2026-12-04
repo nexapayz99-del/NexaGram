@@ -15,6 +15,7 @@ import com.example.data.telegram.TdLibKeyStore
 import com.example.data.telegram.TelegramAuthState
 import com.example.data.telegram.TelegramChatKind
 import com.example.data.telegram.TelegramClient
+import com.example.data.telegram.TelegramService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,8 +42,16 @@ class AppContainer(application: Application) {
         telegramClient = telegramClient,
         accountDao = database.telegramAccountDao(),
     )
+    val telegramService: TelegramService = TelegramService(
+        appContext = application,
+        telegramClient = telegramClient,
+        tdLibEngine = tdLibEngine,
+        preferencesRepository = preferencesRepository,
+    )
 
     init {
+        telegramService.attachToApplication(application)
+
         // Sync TDLib `online` presence option when Ghost Mode or active account changes
         appScope.launch {
             combine(

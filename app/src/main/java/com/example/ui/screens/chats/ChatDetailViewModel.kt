@@ -68,6 +68,7 @@ data class ChatDetailUiState(
     val micAppearanceStyle: MicAppearanceStyle = MicAppearanceStyle.CLASSIC_SILVER,
     val nonBlinkingMicIndicator: Boolean = false,
     val ghostHoldReadReceipts: Boolean = false,
+    val ghostMarkReadAfterSend: Boolean = false,
     val ghostSuppressTyping: Boolean = false,
     val messageFilter: ChatMessageFilter = ChatMessageFilter.ALL,
     val selectedMessageIds: Set<Long> = emptySet(),
@@ -86,6 +87,9 @@ data class ChatDetailUiState(
 
     val filteredMessages: List<TelegramMessageItem>
         get() = filterChatMessages(messages, messageFilter)
+
+    val pinnedMessage: TelegramMessageItem?
+        get() = messages.firstOrNull { it.isPinned }
 }
 
 class ChatDetailViewModel(
@@ -191,7 +195,8 @@ class ChatDetailViewModel(
             backgroundPreset = prefs.chatBackgroundPreset,
             micAppearanceStyle = prefs.micAppearanceStyle,
             nonBlinkingMicIndicator = prefs.nonBlinkingMicIndicator,
-            ghostHoldReadReceipts = ghost.holdReadReceipts,
+            ghostHoldReadReceipts = ghost.shouldHoldReadReceiptsFor(engine.chat?.kind),
+            ghostMarkReadAfterSend = ghost.markReadAfterSend,
             ghostSuppressTyping = ghost.suppressTypingIndicators,
             messageFilter = search.messageFilter,
             selectedMessageIds = search.selectedMessageIds,
@@ -216,7 +221,9 @@ class ChatDetailViewModel(
             isLoadingHistory.value = true
             val prefs = preferencesRepository.preferencesFlow.first()
             val ghost = prefs.effectiveGhostMode(tdLibEngine.activeSlotIdFlow.value)
-            when (val res = tdLibEngine.openChatAndSyncHistory(chatId, markAsRead = !ghost.holdReadReceipts)) {
+            val chatKind = tdLibEngine.observeChat(chatId).first()?.kind
+            val holdReads = ghost.shouldHoldReadReceiptsFor(chatKind)
+            when (val res = tdLibEngine.openChatAndSyncHistory(chatId, markAsRead = !holdReads)) {
                 is TelegramActionResult.Success -> errorMessage.value = null
                 is TelegramActionResult.Failure -> errorMessage.value = res.friendlyMessage
             }
@@ -441,6 +448,13 @@ class ChatDetailViewModel(
         }
     }
 
+    private suspend fun markReadAfterSendIfConfigured() {
+        val state = uiState.value
+        if (state.ghostHoldReadReceipts && state.ghostMarkReadAfterSend) {
+            tdLibEngine.markChatMessagesRead(chatId)
+        }
+    }
+
     fun sendOrEditText(text: String, onDone: () -> Unit) {
         if (text.isBlank() || isSending.value) return
         val editTarget = editingMessage.value
@@ -455,6 +469,9 @@ class ChatDetailViewModel(
             }
             when (res) {
                 is TelegramActionResult.Success -> {
+                    if (editTarget == null) {
+                        markReadAfterSendIfConfigured()
+                    }
                     replyingTo.value = null
                     editingMessage.value = null
                     onDone()
@@ -472,6 +489,7 @@ class ChatDetailViewModel(
             isSending.value = true
             when (val res = tdLibEngine.sendPhotoMessage(chatId, localPath, caption, replyId)) {
                 is TelegramActionResult.Success -> {
+                    markReadAfterSendIfConfigured()
                     replyingTo.value = null
                     onFeedback("Photo queued via TDLib")
                 }
@@ -488,6 +506,7 @@ class ChatDetailViewModel(
             isSending.value = true
             when (val res = tdLibEngine.sendVideoMessage(chatId, localPath, caption, replyId)) {
                 is TelegramActionResult.Success -> {
+                    markReadAfterSendIfConfigured()
                     replyingTo.value = null
                     onFeedback("Video queued via TDLib")
                 }
@@ -504,6 +523,7 @@ class ChatDetailViewModel(
             isSending.value = true
             when (val res = tdLibEngine.sendDocumentMessage(chatId, localPath, caption, replyId)) {
                 is TelegramActionResult.Success -> {
+                    markReadAfterSendIfConfigured()
                     replyingTo.value = null
                     onFeedback("Document queued via TDLib")
                 }
@@ -520,12 +540,19 @@ class ChatDetailViewModel(
             isSending.value = true
             when (val res = tdLibEngine.sendVoiceNoteMessage(chatId, localPath, durationSec, replyId)) {
                 is TelegramActionResult.Success -> {
+                    markReadAfterSendIfConfigured()
                     replyingTo.value = null
                     onFeedback("Voice note sent (${durationSec}s)")
                 }
                 is TelegramActionResult.Failure -> onFeedback(res.friendlyMessage)
             }
             isSending.value = false
+        }
+    }
+
+    fun setNonBlinkingMicIndicator(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setNonBlinkingMicIndicator(enabled)
         }
     }
 

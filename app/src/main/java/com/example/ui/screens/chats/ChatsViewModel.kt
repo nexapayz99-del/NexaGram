@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -48,12 +49,27 @@ data class ChatsUiState(
     val isSyncingChats: Boolean = false,
     val chatListDensity: ChatListDensity = ChatListDensity.STANDARD,
     val chatPreviewsEnabled: Boolean = true,
+    val isGhostModeActive: Boolean = false,
+    val activeGhostControlCount: Int = 0,
 ) {
     val activeFolder: ChatFolderEntity?
         get() = folders.firstOrNull { it.id == selectedFolderId } ?: folders.firstOrNull()
 
     val isAuthorized: Boolean
         get() = authState is TelegramAuthState.Ready
+
+    fun unreadCountForFolder(folder: ChatFolderEntity): Int {
+        val matching = when (folder.filterTypeEnum()) {
+            FolderFilterType.PRIVATE -> chats.filter {
+                it.kind == TelegramChatKind.PRIVATE || it.kind == TelegramChatKind.SECRET
+            }
+            FolderFilterType.GROUPS -> chats.filter { it.kind == TelegramChatKind.GROUP }
+            FolderFilterType.CHANNELS -> chats.filter { it.kind == TelegramChatKind.CHANNEL }
+            FolderFilterType.CUSTOM -> if (folder.includeMuted) chats else chats.filter { !it.isMuted }
+            FolderFilterType.ALL -> chats
+        }
+        return matching.count { it.unreadCount > 0 || it.isMarkedAsUnread }
+    }
 
     val visibleChats: List<TelegramChatItem>
         get() {
@@ -88,7 +104,7 @@ data class ChatsUiState(
 class ChatsViewModel(
     private val chatFolderRepository: ChatFolderRepository,
     vaultRepository: VaultRepository,
-    preferencesRepository: PreferencesRepository,
+    private val preferencesRepository: PreferencesRepository,
     private val tdLibGateway: TdLibGateway,
     private val tdLibEngine: TdLibEngine,
 ) : ViewModel() {
@@ -134,6 +150,8 @@ class ChatsViewModel(
         val syncing = values[3] as Boolean
         val prefs = values[4] as NexagramPreferences
         val readiness = values[5] as TdLibReadinessSnapshot
+        val activeSlotId = tg.accounts.firstOrNull { it.isActive }?.slotId
+        val effectiveGhost = prefs.effectiveGhostMode(activeSlotId)
         ChatsUiState(
             folders = local.folders,
             selectedFolderId = local.selectedFolderId ?: local.folders.firstOrNull()?.id,
@@ -150,6 +168,8 @@ class ChatsViewModel(
             isSyncingChats = syncing,
             chatListDensity = prefs.chatListDensity,
             chatPreviewsEnabled = prefs.chatPreviewsEnabled,
+            isGhostModeActive = effectiveGhost.isAnyActive,
+            activeGhostControlCount = effectiveGhost.activeControlCount,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -239,6 +259,31 @@ class ChatsViewModel(
     fun refreshChats() {
         tdLibGateway.refreshDiagnostics()
         viewModelScope.launch { tdLibEngine.syncMainChats(limit = 60) }
+    }
+
+    fun toggleQuickGhostMode(onFeedback: (String) -> Unit) {
+        viewModelScope.launch {
+            val prefs = preferencesRepository.preferencesFlow.first()
+            val activeSlotId = tdLibEngine.activeSlotIdFlow.value
+            val current = prefs.effectiveGhostMode(activeSlotId)
+            val enable = !current.isAnyActive
+            val updated = current.copy(
+                holdReadReceipts = enable,
+                suppressTypingIndicators = enable,
+                suppressOnlinePresence = enable,
+            )
+            val targetSlot = if (activeSlotId != null && prefs.perAccountGhostModeOverrides.containsKey(activeSlotId)) {
+                activeSlotId
+            } else {
+                null
+            }
+            preferencesRepository.setGhostModeConfig(updated, accountSlotId = targetSlot)
+            tdLibEngine.setOnlinePresenceSuppressed(updated.suppressOnlinePresence)
+            onFeedback(
+                if (enable) "Ghost Mode active: read receipts, typing & presence held."
+                else "Ghost Mode disabled."
+            )
+        }
     }
 
     fun toggleChatPinned(chat: TelegramChatItem, onFeedback: (String) -> Unit) {

@@ -1,11 +1,14 @@
 package com.example
 
+import com.example.data.local.ChatFolderEntity
+import com.example.data.local.FolderFilterType
 import com.example.data.preferences.GhostModeConfig
 import com.example.data.preferences.NexagramPreferences
 import com.example.data.preferences.NotificationPrivacyMode
 import com.example.data.preferences.VisibilityRule
 import com.example.data.repository.formatByteSize
 import com.example.data.telegram.TdLibCredentials
+import com.example.data.telegram.TdLibReadinessSnapshot
 import com.example.data.telegram.TelegramAuthStateMachine
 import com.example.data.telegram.TelegramChatItem
 import com.example.data.telegram.TelegramChatKind
@@ -14,11 +17,15 @@ import com.example.data.telegram.TelegramClientAuthState
 import com.example.data.telegram.TelegramFileTransfer
 import com.example.data.telegram.TelegramMediaKind
 import com.example.data.telegram.TelegramMessageItem
+import com.example.data.telegram.TelegramServiceLifecycleState
+import com.example.data.telegram.TelegramServiceLifecycleTracker
+import com.example.data.telegram.TelegramServiceResult
 import com.example.data.telegram.filterArchivableMessages
 import com.example.navigation.NexagramRoute
 import com.example.navigation.resolveAuthRoute
 import com.example.ui.screens.chats.ChatListFilter
 import com.example.ui.screens.chats.ChatMessageFilter
+import com.example.ui.screens.chats.ChatsUiState
 import com.example.ui.screens.chats.filterChatMessages
 import com.example.ui.screens.chats.filterChatsByCategory
 import com.example.ui.theme.ThemeMode
@@ -377,6 +384,122 @@ class NexagramCoreUnitTest {
     }
 
     @Test
+    fun `ghost mode granular read receipt scopes and markReadAfterSend behave accurately`() {
+        val defaults = GhostModeConfig()
+        assertFalse(defaults.holdReadReceipts)
+        assertFalse(defaults.markReadAfterSend)
+        assertFalse(defaults.shouldHoldReadReceiptsFor(TelegramChatKind.PRIVATE))
+        assertFalse(defaults.shouldHoldReadReceiptsFor(TelegramChatKind.GROUP))
+        assertFalse(defaults.shouldHoldReadReceiptsFor(TelegramChatKind.CHANNEL))
+
+        val privateOnly = GhostModeConfig(
+            holdReadReceipts = true,
+            holdPrivateReadReceipts = true,
+            holdGroupReadReceipts = false,
+            holdChannelReadReceipts = false,
+            markReadAfterSend = true,
+        )
+        assertTrue(privateOnly.markReadAfterSend)
+        assertTrue(privateOnly.shouldHoldReadReceiptsFor(TelegramChatKind.PRIVATE))
+        assertTrue(privateOnly.shouldHoldReadReceiptsFor(TelegramChatKind.SECRET))
+        assertFalse(privateOnly.shouldHoldReadReceiptsFor(TelegramChatKind.GROUP))
+        assertFalse(privateOnly.shouldHoldReadReceiptsFor(TelegramChatKind.CHANNEL))
+        assertTrue(privateOnly.shouldHoldReadReceiptsFor(null))
+
+        val channelsOnly = privateOnly.copy(
+            holdPrivateReadReceipts = false,
+            holdGroupReadReceipts = false,
+            holdChannelReadReceipts = true,
+        )
+        assertFalse(channelsOnly.shouldHoldReadReceiptsFor(TelegramChatKind.PRIVATE))
+        assertFalse(channelsOnly.shouldHoldReadReceiptsFor(TelegramChatKind.GROUP))
+        assertTrue(channelsOnly.shouldHoldReadReceiptsFor(TelegramChatKind.CHANNEL))
+
+        val masterOff = channelsOnly.copy(holdReadReceipts = false)
+        assertFalse(masterOff.shouldHoldReadReceiptsFor(TelegramChatKind.CHANNEL))
+    }
+
+    @Test
+    fun `chats ui state calculates accurate unread counts per folder filter`() {
+        val sampleChats = listOf(
+            TelegramChatItem(
+                chatId = 1L,
+                title = "Alice",
+                kind = TelegramChatKind.PRIVATE,
+                lastMessagePreview = "Ping",
+                lastMessageTimestampSec = 100,
+                unreadCount = 3,
+                isMarkedAsUnread = false,
+                isPinned = false,
+                isMuted = false,
+                draftText = null,
+                avatarFileId = null,
+                avatarLocalPath = null,
+                hasProtectedContent = false,
+                isOutgoingLastMessage = false,
+                order = 10L,
+            ),
+            TelegramChatItem(
+                chatId = 2L,
+                title = "Core Team",
+                kind = TelegramChatKind.GROUP,
+                lastMessagePreview = "Update",
+                lastMessageTimestampSec = 90,
+                unreadCount = 0,
+                isMarkedAsUnread = true,
+                isPinned = false,
+                isMuted = true,
+                draftText = null,
+                avatarFileId = null,
+                avatarLocalPath = null,
+                hasProtectedContent = false,
+                isOutgoingLastMessage = false,
+                order = 9L,
+            ),
+            TelegramChatItem(
+                chatId = 3L,
+                title = "News",
+                kind = TelegramChatKind.CHANNEL,
+                lastMessagePreview = "Read",
+                lastMessageTimestampSec = 80,
+                unreadCount = 0,
+                isMarkedAsUnread = false,
+                isPinned = false,
+                isMuted = false,
+                draftText = null,
+                avatarFileId = null,
+                avatarLocalPath = null,
+                hasProtectedContent = false,
+                isOutgoingLastMessage = false,
+                order = 8L,
+            ),
+        )
+        val state = ChatsUiState(
+            chats = sampleChats,
+            tdLibReadiness = TdLibReadinessSnapshot(
+                phaseLabel = "Test",
+                connectionSummary = "OK",
+                tdLibBinaryPresent = true,
+                credentialsConfigured = true,
+                applicationId = "com.nexagram.android",
+                androidApiLevel = 34,
+                checks = emptyList(),
+            ),
+        )
+        val allFolder = ChatFolderEntity(id = 1L, name = "All", filterType = FolderFilterType.ALL.name, sortOrder = 0, isSystemDefault = true, includeMuted = true)
+        val privateFolder = ChatFolderEntity(id = 2L, name = "Private", filterType = FolderFilterType.PRIVATE.name, sortOrder = 1, isSystemDefault = true, includeMuted = true)
+        val groupsFolder = ChatFolderEntity(id = 3L, name = "Groups", filterType = FolderFilterType.GROUPS.name, sortOrder = 2, isSystemDefault = true, includeMuted = true)
+        val channelsFolder = ChatFolderEntity(id = 4L, name = "Channels", filterType = FolderFilterType.CHANNELS.name, sortOrder = 3, isSystemDefault = true, includeMuted = true)
+        val unmutedCustom = ChatFolderEntity(id = 5L, name = "Focus", filterType = FolderFilterType.CUSTOM.name, sortOrder = 4, isSystemDefault = false, includeMuted = false)
+
+        assertEquals(2, state.unreadCountForFolder(allFolder))
+        assertEquals(1, state.unreadCountForFolder(privateFolder))
+        assertEquals(1, state.unreadCountForFolder(groupsFolder))
+        assertEquals(0, state.unreadCountForFolder(channelsFolder))
+        assertEquals(1, state.unreadCountForFolder(unmutedCustom))
+    }
+
+    @Test
     fun `all five custom Nexagram themes plus System mode expose correct dark palette flags`() {
         val modes = ThemeMode.entries
         assertTrue(ThemeMode.ROYAL_BLUE in modes)
@@ -441,6 +564,44 @@ class NexagramCoreUnitTest {
         assertEquals(listOf(4L), filterChatMessages(messages, ChatMessageFilter.VOICE).map { it.messageId })
         assertEquals(listOf(1L), filterChatMessages(messages, ChatMessageFilter.LINKS).map { it.messageId })
         assertEquals(listOf(1L), filterChatMessages(messages, ChatMessageFilter.PINNED).map { it.messageId })
+    }
+
+    @Test
+    fun `telegram service lifecycle tracker manages init foreground background and stop states`() {
+        val tracker = TelegramServiceLifecycleTracker()
+        assertEquals(TelegramServiceLifecycleState.IDLE, tracker.state.value)
+        assertFalse(tracker.isForeground)
+
+        tracker.markInitializing()
+        assertEquals(TelegramServiceLifecycleState.INITIALIZING, tracker.state.value)
+
+        tracker.markRunning()
+        assertEquals(TelegramServiceLifecycleState.RUNNING, tracker.state.value)
+
+        // First activity starts -> enters foreground
+        assertTrue(tracker.onActivityStarted())
+        assertTrue(tracker.isForeground)
+        // Second activity starts (e.g. configuration change / child screen) -> stays foreground
+        assertFalse(tracker.onActivityStarted())
+        // First activity stops -> still 1 active, not backgrounded yet
+        assertFalse(tracker.onActivityStopped())
+        assertEquals(TelegramServiceLifecycleState.RUNNING, tracker.state.value)
+        // Last activity stops -> transitions to BACKGROUNDED
+        assertTrue(tracker.onActivityStopped())
+        assertFalse(tracker.isForeground)
+        assertEquals(TelegramServiceLifecycleState.BACKGROUNDED, tracker.state.value)
+
+        // Returning to foreground restores RUNNING
+        assertTrue(tracker.onActivityStarted())
+        assertEquals(TelegramServiceLifecycleState.RUNNING, tracker.state.value)
+
+        // Shutdown transitions to STOPPED and resets count
+        tracker.markStopped()
+        assertEquals(TelegramServiceLifecycleState.STOPPED, tracker.state.value)
+        assertFalse(tracker.isForeground)
+
+        val ok: TelegramServiceResult<Int> = TelegramServiceResult.Success(42)
+        assertEquals(42, (ok as TelegramServiceResult.Success).data)
     }
 
     private fun testMessage(

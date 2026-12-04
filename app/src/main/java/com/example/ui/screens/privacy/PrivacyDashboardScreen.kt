@@ -320,6 +320,73 @@ fun PrivacyDashboardScreen(
                                 onCheckedChange = viewModel::setHoldReadReceipts,
                                 testTag = "ghost_hold_read_receipts_switch",
                             )
+                            if (ghost.holdReadReceipts) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "Apply Read-Receipt Hold To:",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(
+                                            selected = ghost.holdPrivateReadReceipts,
+                                            onClick = { viewModel.setHoldPrivateReadReceipts(!ghost.holdPrivateReadReceipts) },
+                                            label = { Text("Private") },
+                                            leadingIcon = if (ghost.holdPrivateReadReceipts) {
+                                                { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                            } else null,
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                                            ),
+                                            modifier = Modifier.testTag("ghost_scope_private_reads"),
+                                        )
+                                        FilterChip(
+                                            selected = ghost.holdGroupReadReceipts,
+                                            onClick = { viewModel.setHoldGroupReadReceipts(!ghost.holdGroupReadReceipts) },
+                                            label = { Text("Groups") },
+                                            leadingIcon = if (ghost.holdGroupReadReceipts) {
+                                                { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                            } else null,
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                                            ),
+                                            modifier = Modifier.testTag("ghost_scope_group_reads"),
+                                        )
+                                        FilterChip(
+                                            selected = ghost.holdChannelReadReceipts,
+                                            onClick = { viewModel.setHoldChannelReadReceipts(!ghost.holdChannelReadReceipts) },
+                                            label = { Text("Channels") },
+                                            leadingIcon = if (ghost.holdChannelReadReceipts) {
+                                                { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                            } else null,
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                                            ),
+                                            modifier = Modifier.testTag("ghost_scope_channel_reads"),
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
+                                PrivacySwitchRow(
+                                    icon = Icons.Filled.Visibility,
+                                    title = "Mark Read Only After Sending",
+                                    description = "Keep messages unread while reading, then automatically mark the chat read once you send a reply.",
+                                    checked = ghost.markReadAfterSend,
+                                    onCheckedChange = viewModel::setMarkReadAfterSend,
+                                    testTag = "ghost_mark_read_after_send_switch",
+                                )
+                            }
                             HorizontalDivider(color = ext.silverHairline, modifier = Modifier.padding(horizontal = 16.dp))
                             PrivacySwitchRow(
                                 icon = Icons.Filled.EditOff,

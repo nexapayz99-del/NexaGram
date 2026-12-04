@@ -57,7 +57,7 @@ class Phase2TdLibGateway : TdLibGateway {
         }
 
         return TdLibReadinessSnapshot(
-            phaseLabel = "Phase 2 · TDLib Engine Integrated",
+            phaseLabel = "NEXAGRAM · TDLib 1.8 Production Engine",
             connectionSummary = summary,
             tdLibBinaryPresent = tdLibClassPresent,
             credentialsConfigured = credsConfigured,

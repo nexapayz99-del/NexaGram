@@ -752,7 +752,11 @@ fun ChatDetailScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
-                                    text = "Ghost Mode: Read receipts held",
+                                    text = if (uiState.ghostMarkReadAfterSend) {
+                                        "Ghost Mode: Read receipts held · Marks read on send"
+                                    } else {
+                                        "Ghost Mode: Read receipts held"
+                                    },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
@@ -767,6 +771,65 @@ fun ChatDetailScreen(
                             ) {
                                 Text("Mark Read")
                             }
+                        }
+                    }
+                }
+
+                val pinnedMsg = uiState.pinnedMessage
+                if (pinnedMsg != null && !uiState.isSelectionMode && !uiState.isSearchActive) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val targetIndex = displayedMessages.indexOfFirst { it.messageId == pinnedMsg.messageId }
+                                if (targetIndex >= 0) {
+                                    coroutineScope.launch { listState.animateScrollToItem(targetIndex) }
+                                } else {
+                                    viewModel.setMessageFilter(ChatMessageFilter.PINNED)
+                                }
+                            }
+                            .testTag("chat_detail_pinned_banner"),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .height(30.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(MaterialTheme.colorScheme.primary),
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.PushPin,
+                                    contentDescription = "Pinned message",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Pinned Message · ${pinnedMsg.senderLabel}",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = pinnedMsg.text.ifBlank { pinnedMsg.mediaBadge ?: pinnedMsg.mediaKind.label },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = ext.silverHairline)
                         }
                     }
                 }
@@ -1063,6 +1126,7 @@ fun ChatDetailScreen(
             snapshot = uiState.activeGroupCall,
             micAppearanceStyle = uiState.micAppearanceStyle,
             nonBlinkingMicIndicator = uiState.nonBlinkingMicIndicator,
+            onToggleNonBlinkingMic = viewModel::setNonBlinkingMicIndicator,
             onRefresh = {
                 viewModel.inspectGroupCall(callId) { feedback ->
                     coroutineScope.launch { snackbarHostState.showSnackbar(feedback) }

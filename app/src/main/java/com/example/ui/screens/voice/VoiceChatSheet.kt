@@ -45,6 +45,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -78,6 +79,7 @@ fun VoiceChatSheet(
     snapshot: TelegramVoiceCallSnapshot?,
     micAppearanceStyle: MicAppearanceStyle,
     nonBlinkingMicIndicator: Boolean,
+    onToggleNonBlinkingMic: ((Boolean) -> Unit)? = null,
     onRefresh: () -> Unit,
     onToggleSelfMute: (Boolean) -> Unit,
     onLeaveCall: () -> Unit,
@@ -222,6 +224,32 @@ fun VoiceChatSheet(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+
+                    if (onToggleNonBlinkingMic != null) {
+                        HorizontalDivider(color = ext.silverHairline)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Steady (Non-Blinking) Mic Indicator",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                Text(
+                                    text = "OFF by default. Always displays real mute and live state.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = nonBlinkingMicIndicator,
+                                onCheckedChange = onToggleNonBlinkingMic,
+                                modifier = Modifier.testTag("voice_chat_non_blinking_switch"),
+                            )
+                        }
+                    }
                 }
             }
 
